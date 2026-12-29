@@ -1,0 +1,60 @@
+# Polynucleotide
+
+A local Markdown editor in Odin. Start with a Linux TUI for Monstar. Use arrow keys, Helix-style selections and a quiet screen. Keep notes readable without the app.
+
+Check a box only after implementing and testing it. These items describe the target behavior. Defaults below are proposals and can change after trying them.
+
+## First milestone — edit without losing work
+
+- [ ] Open and edit UTF-8 Markdown files. Preserve line endings, trailing spaces used for hard breaks and final newline state.
+- [ ] Normal, select and insert modes. Use arrows for movement, including extending selections. Handle grapheme boundaries, wide text, soft wraps and bracketed paste. Restore terminal input settings on exit and errors.
+- [ ] Manual save with :w and :wa. Support :q and :wq. Warn before discarding unsaved changes.
+- [ ] Optional autosave after an idle interval. Show modified, saving, saved, conflict and error states in the status line. Leave edits intact on a failed write.
+- [ ] Save via a temporary file beside the resolved target, preserve permissions and replace atomically. Preserve category symlinks. Check the disk version again immediately before replacement.
+- [ ] Group undo by editing action. Restore selections with u and U. Saving and autosaving do not clear history.
+- [ ] Keep bounded persistent undo and crash recovery in private local state outside the notes directory. Verify the on-disk version before replaying history. Offer recovery as a comparison if the disk changed.
+
+## External edits and agent review
+
+- [ ] Keep the last synchronized text as the common base, alongside the current buffer and incoming disk version. Advance the base after successful saves and accepted reloads.
+- [ ] Watch the parent directory of each resolved open file. Handle in-place writes and replacement by rename. Coalesce bursts. Recheck on focus and before saves. Compare contents to ignore self-saves and unchanged events.
+- [ ] On a real change, pause autosave for this note. Offer a review even if the buffer is clean. Show current text on the left and disk text on the right, with highlighted changes and synchronized navigation. Stack panes on narrow terminals. Preserve cursor position where possible.
+- [ ] Take disk loads the incoming version as one undoable edit. Keep mine retains the buffer. Require an explicit save to replace the reviewed disk version. Deferring a decision keeps autosave paused.
+- [ ] Merge uses the common base to combine independent changes. For overlapping edits, let the user choose mine, disk, both or manually edit each conflict. Preview the result before saving. Never autosave unresolved conflicts.
+- [ ] If the file changes again during review, preserve local work and refresh the comparison before committing. For deletion, rename or a changed symlink target, ask before recreating or writing anywhere.
+- [ ] Test with two writers editing different paragraphs, the same line, repeated saves, atomic replacements, deletions and edits through an alias. Verify undo after accepting incoming changes and reopening.
+
+## Helix-style editing
+
+- [ ] Selection first. Counts, word and line motions, find and till, extend, reverse and collapse, matching pairs and text objects. Arrow keys are primary throughout the UI.
+- [ ] Insert, append, change, delete, yank, paste, registers, repeat, indent and move lines with Alt+Up or Alt+Down.
+- [ ] Multiple selections, regex search, select and split, add or remove a selection, undo as one transaction.
+- [ ] File picker, buffer picker, directory search, jump history and command prompt. Show contextual key hints only when useful. Track missing Helix commands against the upstream keymap before claiming parity.
+- [ ] Minimal status line, terminal theme and font. No permanent sidebar or toolbar.
+
+## Markdown presentation
+
+- [ ] Edit and render in one view. Keep the underlying text unchanged until an edit. Provide a raw source toggle.
+- [ ] Show link labels without URLs. Reveal syntax for the active element. Enter follows a link. Show the destination before opening an external URL and use OSC 8 where supported.
+- [ ] Map displayed cells back to source ranges. Test movement, copying, deletion, search hits and multiple selections across hidden syntax and wrapped lines.
+- [ ] Render headings, emphasis, inline code, fenced code, lists, task boxes and quotes. Toggle tasks from the keyboard.
+- [ ] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source.
+
+## Notes and categories
+
+- [ ] One root directory. Immediate subdirectories are categories. A note has one real Markdown file and can appear in other categories via relative symbolic links.
+- [ ] Resolve aliases to one shared buffer, undo history, watcher and backlink identity. List every category. Avoid symlink loops, flag broken links and ask before following links outside the root.
+- [ ] Support [[Note]], [[Note#Heading]], [[Note|Label]] and [[Category/Note]]. Prefer the current directory, then a unique match in the root. Offer a picker on ambiguity.
+- [ ] Follow links with Enter, navigate back and forward, list backlinks and update the in-memory index on file changes. No mandatory database, login, network service or metadata in the notes.
+- [ ] Test that saving through an alias leaves the link intact, editing the original updates the alias, and removing a category alias leaves the original intact.
+
+## Mathematics
+
+- [ ] Use Typst math for personal notes. Proposed syntax is $...$ in prose and $$...$$ for display equations. Ignore escaped dollars and code spans. No LaTeX compatibility layer required.
+- [ ] Render in place with Kitty graphics when available. Start with display equations. Use compact inline rendering where it fits, with a readable source fallback for unsupported terminals or rendering errors.
+- [ ] Reveal the active expression for editing. Cache successful renders by source, style and scale. Refresh after edits and resize. Keep typing responsive. Restrict the renderer's access to local files and avoid network dependencies.
+- [ ] Start with selection-based commands for fractions, roots, powers and subscripts. Move between placeholders with Tab and Shift+Tab. Keep each transformation undoable as one edit. Defer a full visual equation editor.
+
+## Keep the implementation small
+
+Keep plain text and selections independent of terminal escape sequences. Build one terminal interface. Add no speculative GUI or Rex abstraction. Reuse existing tools for typesetting and three-way merge where practical. Review this checklist at each milestone.
