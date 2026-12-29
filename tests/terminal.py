@@ -222,7 +222,9 @@ class Editor(unittest.TestCase):
         self.send(ESC + b"[<0;36;7M" + ESC + b"[<0;36;7m")
         self.wait_for(ESC + b"[7;36H" + ESC + b"[2 q")
         self.send(ESC + b"[<65;36;7M")
-        self.wait_for(ESC + b"[10;36H" + ESC + b"[2 q")
+        # The page moves under the cursor, which stays on the same screen row.
+        frame = self.wait_for(ESC + b"[7;36H" + ESC + b"[2 q")
+        self.assertIn(ESC + b"[1;31H" + ESC + b"[0m" + ESC + b"[38;2;211;198;170mline 3", frame)
         # Scroll with the keyboard, then click a row in the moved view.
         self.send("50G")
         self.wait_for(ESC + b"[23;31H" + ESC + b"[2 q")

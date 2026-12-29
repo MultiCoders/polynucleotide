@@ -27,7 +27,7 @@ Check a box only after implementing and testing it. These items describe the tar
 ## Helix-style editing
 
 - [x] Selection first. Counts, word and line motions, find and till, extend, reverse and collapse, matching pairs and text objects. Arrow keys are primary throughout the UI.
-- [x] Click to place the cursor, including in the centered column, wrapped rows, concealed links and a scrolled view. Move with the wheel.
+- [x] Click to place the cursor, including in the centered column, wrapped rows, concealed links and a scrolled view. Scroll the page and cursor together with the wheel.
 - [x] Wrap between words and split only words longer than a row.
 - [x] Always show the position in the document with a scrollbar in the last column.
 - [x] Insert, append, change, delete, yank, paste, registers, repeat, indent and move lines with Alt+Up or Alt+Down.

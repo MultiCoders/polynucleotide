@@ -241,6 +241,11 @@ dispatch :: proc(app: ^App, key: string, paste: bool) {
 				say(app, "")
 				drop_pending_keys(app)
 				motion(app, direction, WHEEL_LINES)
+				// Move the page as well, so the cursor keeps its screen row.
+				// Drawing stops the page at the end of the document.
+				buffer := current(app)
+				delta := key == "wheel-up" ? -WHEEL_LINES : WHEEL_LINES
+				buffer.top = max(0, buffer.top + delta)
 				return
 			}
 			for _ in 0 ..< WHEEL_LINES {

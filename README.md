@@ -58,7 +58,7 @@ The cursor selects a grapheme. Press `v` and move to extend, then act on the sel
 | Keys | Action |
 | --- | --- |
 | Arrows, Home, End, Page Up/Down | Move by grapheme, wrapped row, line boundary or page |
-| Left click, wheel | Place the cursor (extends in Select mode), move three rows. Hold Shift for the terminal's own text selection |
+| Left click, wheel | Place the cursor (extends in Select mode), scroll the page and cursor together by three rows. Hold Shift for the terminal's own text selection |
 | `w`, `b`, `e`, `x` | Select to next word start, previous start, word end or whole line |
 | `gg`, `ge`, `gh`, `gl`, `3G` | File start/end, line start/end, line three |
 | `f`, `F`, `t`, `T` then character | Find forward/backward or stop one grapheme short |

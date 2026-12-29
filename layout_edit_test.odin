@@ -1,6 +1,7 @@
 package main
 
 import "core:mem/virtual"
+import "core:strings"
 import "core:testing"
 
 @(test)
@@ -144,6 +145,49 @@ wheel_keeps_column :: proc(t: ^testing.T) {
 	testing.expect(t, app.prefix == "" && app.count == 0)
 	dispatch(&app, "wheel-up", false)
 	testing.expect_value(t, buffer.snapshot.sels[0], Sel{4, 4})
+}
+
+@(test)
+wheel_moves_page_and_cursor :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	buffer: Buffer
+	init_buf(&buffer, strings.repeat("x\n", 19)) // Twenty rows, the last one empty.
+	app := App {
+		buffer = &buffer,
+		width  = 20,
+		height = 11, // Ten rows of text.
+		watch  = -1,
+	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
+	point(&buffer, 4) // Row two.
+	Step :: struct {
+		key:      string,
+		top, row: int,
+	}
+	for expected in ([]Step {
+			{"wheel-down", 3, 5},
+			{"wheel-down", 6, 8},
+			{"wheel-down", 9, 11},
+			{"wheel-down", 10, 14}, // The page stops, the cursor continues.
+			{"wheel-down", 10, 17},
+			{"wheel-down", 10, 19},
+			{"wheel-down", 10, 19},
+			{"wheel-up", 7, 16},
+			{"wheel-up", 4, 13},
+			{"wheel-up", 1, 10},
+			{"wheel-up", 0, 7},
+			{"wheel-up", 0, 4},
+			{"wheel-up", 0, 1},
+			{"wheel-up", 0, 0},
+		}) {
+		dispatch(&app, expected.key, false)
+		screen(&app)
+		testing.expect_value(t, buffer.top, expected.top)
+		testing.expect_value(t, buffer.snapshot.sels[0].cursor, expected.row * 2)
+	}
 }
 
 @(test)
