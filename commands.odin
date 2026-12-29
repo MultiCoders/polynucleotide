@@ -45,6 +45,10 @@ quit_editor :: proc(app: ^App, discard: bool) {
 	app.quit = true
 }
 
+toggle_center :: proc(app: ^App) {
+	app.writing_width = app.writing_width == .Full ? .Centered : .Full
+}
+
 command :: proc(app: ^App, input: string) {
 	argument := strings.trim_space(input)
 	name, _ := strings.split_iterator(&argument, " ")
@@ -65,6 +69,19 @@ command :: proc(app: ^App, input: string) {
 		say(app, "All saved")
 	case "q", "q!":
 		quit_editor(app, name == "q!")
+	case "center":
+		switch argument {
+		case "":
+			toggle_center(app)
+		case "on":
+			app.writing_width = .Centered
+		case "off":
+			app.writing_width = .Full
+		case "insert":
+			app.writing_width = .Insert_Only
+		case:
+			say(app, "Use :center, :center on, :center off or :center insert")
+		}
 	case "raw":
 		app.raw = !app.raw
 	case "review":
@@ -124,7 +141,7 @@ query_key :: proc(app: ^App, key: string, paste: bool) {
 			return
 		case "up", "down", "pageup", "pagedown":
 			if app.panel == .Picker {
-				delta := strings.has_prefix(key, "page") ? max(1, app.height - 2) : 1
+				delta := strings.has_prefix(key, "page") ? picker_page_size(app) : 1
 				if key == "up" || key == "pageup" {
 					delta = -delta
 				}

@@ -7,7 +7,7 @@ import "core:sys/posix"
 import "core:time"
 
 enter_terminal :: "\x1b[?1049h\x1b[?7l\x1b[?2004h\x1b[?1004h"
-leave_terminal :: "\x1b[0m\x1b[?25h\x1b[?1004l\x1b[?2004l\x1b[?7h\x1b[?1049l"
+leave_terminal :: "\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1004l\x1b[?2004l\x1b[?7h\x1b[?1049l"
 
 stopping: i32
 

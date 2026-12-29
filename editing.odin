@@ -241,7 +241,7 @@ motion :: proc(app: ^App, key: string, count: int, argument := "") {
 	rows: []Row
 	switch key {
 	case "up", "down", "C", "pageup", "pagedown":
-		rows = layout(source, app.width, positions(buffer), app.raw)
+		rows = document_rows(app, buffer)
 	}
 	result := [dynamic]Sel{}
 	for selection in buffer.snapshot.sels {
@@ -557,6 +557,8 @@ prefixed_key :: proc(app: ^App, key: string, count: int) {
 		}
 	case " ":
 		switch key {
+		case "z":
+			toggle_center(app)
 		case "x":
 			toggle_task(app)
 		case "r":

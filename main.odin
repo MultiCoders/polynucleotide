@@ -72,8 +72,11 @@ run_editor :: proc(args: []string) -> string {
 	defer virtual.arena_destroy(&startup)
 	context.allocator = virtual.arena_allocator(&startup)
 	file, root: string
+	centered := false
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
+		case "--center":
+			centered = true
 		case "--root":
 			i += 1
 			if i >= len(args) {
@@ -81,7 +84,9 @@ run_editor :: proc(args: []string) -> string {
 			}
 			root = args[i]
 		case "-h", "--help":
-			fmt.println("polynucleotide [--root DIRECTORY] [NOTE.md]   ·   :help for keys")
+			fmt.println(
+				"polynucleotide [--center] [--root DIRECTORY] [NOTE.md]   ·   :help for keys",
+			)
 			return ""
 		case:
 			if file != "" {
@@ -102,6 +107,9 @@ run_editor :: proc(args: []string) -> string {
 	}
 	app: App
 	init_app(&app, directory)
+	if centered {
+		app.writing_width = .Centered
+	}
 	defer destroy_app(&app)
 	if fd, failure := linux.inotify_init1({.CLOEXEC, .NONBLOCK}); failure == nil {
 		app.watch = fd

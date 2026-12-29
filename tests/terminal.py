@@ -81,6 +81,40 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.process.wait(timeout=3), 0)
         self.assertEqual(termios.tcgetattr(self.slave), self.original)
 
+    def test_boxed_overlays(self):
+        self.wait_for("Normal")
+        self.send(" ")
+        frame = self.wait_for("Open buffer picker")
+        self.assertIn(b"last", frame)
+        self.assertIn("┌".encode(), frame)
+        self.assertIn("┘".encode(), frame)
+        self.send("b")
+        frame = self.wait_for("Buffers")
+        self.assertGreaterEqual(frame.count(b"last"), 2)
+        self.wait_for("1/1")
+        self.send(PASTE + b"no-such-note" + END)
+        self.wait_for("No matches")
+        self.resize(4, 7)
+        self.wait_for("No matc")
+        self.send(ESC)
+        self.wait_for("Normal")
+        self.finish()
+
+    def test_centered_insert(self):
+        self.wait_for("Normal")
+        self.send(" z")
+        self.wait_for(ESC + b"[1;34H")
+        self.send(":center insert\r")
+        self.wait_for(ESC + b"[1;1H")
+        self.send("i")
+        self.wait_for("Insert")
+        self.wait_for(ESC + b"[1;34H" + ESC + b"[6 q")
+        self.send(ESC)
+        self.wait_for("Normal")
+        self.wait_for(ESC + b"[1;1H" + ESC + b"[2 q")
+        self.finish()
+        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
     def test_external_link_with_mock_opener(self):
         self.finish()
         url = "https://example.org/a?x=1&y=2"

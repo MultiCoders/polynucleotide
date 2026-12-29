@@ -194,3 +194,17 @@ layout :: proc(source: string, width: int, cursors: []int, raw: bool) -> []Row {
 	}
 	return rows[:]
 }
+
+// Motions and drawing must agree on wrap points. Center the viewport,
+// leaving text left-aligned and selection offsets in the original document.
+document_width :: proc(app: ^App) -> int {
+	if app.writing_width == .Centered ||
+	   (app.writing_width == .Insert_Only && app.mode == .Insert) {
+		return max(1, app.width / 3)
+	}
+	return max(1, app.width)
+}
+
+document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
+	return layout(buffer.snapshot.text, document_width(app), positions(buffer), app.raw)
+}

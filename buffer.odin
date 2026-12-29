@@ -60,7 +60,14 @@ Jump :: struct {
 	position: int,
 }
 
+Writing_Width :: enum {
+	Full,
+	Centered,
+	Insert_Only,
+}
+
 App :: struct {
+	writing_width:                                Writing_Width,
 	query_cursor, confirm_top:                    int,
 	state_home:                                   string,
 	root:                                         string,

@@ -56,20 +56,12 @@ status :: proc(app: ^App) -> string {
 		return "d take disk · k keep mine · m merge · Esc defer"
 	case .Confirm:
 		return cat("y open · n cancel   ", app.confirm)
-	case .Prompt, .Picker:
+	case .Prompt:
 		return ""
-	case .Edit:
+	case .Edit, .Picker:
 	}
 	if app.message != "" {
 		return app.message
-	}
-	switch app.prefix {
-	case " ":
-		return "f files · b buffers · / search · c categories · l backlinks · x task · r raw"
-	case "m":
-		return "m match · i inside · a around"
-	case "g":
-		return "g start · e end · h line start · l line end"
 	}
 	buffer := app.buffer
 	state := ""
@@ -92,21 +84,34 @@ status :: proc(app: ^App) -> string {
 		state = cat(state, " · raw")
 	}
 	count := app.count > 0 ? fmt.aprintf("%d", app.count) : ""
-	return fmt.aprintf(
-		"%v%s  %s  %s%s",
-		app.mode,
-		state,
-		relative_name(app, buffer.alias),
-		count,
-		app.prefix,
-	)
+	return fmt.aprintf("%s  %s  %s%s", state, relative_name(app, buffer.alias), count, app.prefix)
+}
+
+write_status :: proc(app: ^App, output: ^strings.Builder, text: string) {
+	move_to(output, app.height - 1, 0)
+	strings.write_string(output, RESET + BG_STATUS + GREY2 + "\x1b[2K")
+	used := 0
+	if text == "" && (app.panel == .Edit || app.panel == .Picker) {
+		mode_bg := [Mode]string {
+			.Normal = BG_SELECTED,
+			.Insert = BG_INSERT,
+			.Select = BG_SELECT,
+		}
+		strings.write_string(output, cat(mode_bg[app.mode], BG0, "\x1b[1m"))
+		label := fmt.aprintf("%v", app.mode)
+		if app.width >= 8 {
+			label = cat(" ", label, " ")
+		}
+		used = clip(output, label, app.width)
+		strings.write_string(output, RESET + BG_STATUS + GREY2)
+	}
+	clip(output, text == "" ? status(app) : text, app.width - used)
+	strings.write_string(output, RESET)
 }
 
 draw_status :: proc(app: ^App, text: string) {
 	output := strings.builder_make()
-	move_to(&output, app.height - 1, 0)
-	strings.write_string(&output, "\x1b[0m\x1b[2K")
-	clip(&output, text, app.width)
+	write_status(app, &output, text)
 	send_terminal(strings.to_string(output))
 }
 
@@ -155,30 +160,18 @@ write_row :: proc(output: ^strings.Builder, row: Row, selections: []Sel, osc: bo
 document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 	buffer := current(app)
 	snapshot := buffer.snapshot
-	rows := layout(snapshot.text, app.width, positions(buffer), app.raw)
+	width := document_width(app)
+	left := (app.width - width) / 2
+	rows := document_rows(app, buffer)
 	row, column := cell_at(rows, snapshot.sels[0].cursor)
 	height := max(1, app.height - 1)
 	buffer.top = clamp(buffer.top, max(0, row - height + 1), row)
 	buffer.top = min(buffer.top, max(0, len(rows) - height))
 	for line, y in rows[buffer.top:min(len(rows), buffer.top + height)] {
-		move_to(output, y, 0)
+		move_to(output, y, left)
 		write_row(output, line, snapshot.sels, app.osc)
 	}
-	return row - buffer.top, min(column, app.width - 1)
-}
-
-picker_view :: proc(app: ^App, output: ^strings.Builder) {
-	choices := filtered_choices(app)
-	height := max(1, app.height - 1)
-	top := max(0, app.choice - height + 1)
-	for choice, y in choices[top:min(top + height, len(choices))] {
-		move_to(output, y, 0)
-		if top + y == app.choice {
-			strings.write_string(output, "\x1b[7m")
-		}
-		clip(output, choice.label, app.width)
-		strings.write_string(output, "\x1b[0m")
-	}
+	return row - buffer.top, left + min(column, width - 1)
 }
 
 review_pane :: proc(app: ^App, output: ^strings.Builder, x, y, width, height: int, right: bool) {
@@ -193,7 +186,7 @@ review_pane :: proc(app: ^App, output: ^strings.Builder, x, y, width, height: in
 		title = "Recovered"
 	}
 	move_to(output, y, x)
-	strings.write_string(output, "\x1b[1m")
+	strings.write_string(output, FG + "\x1b[1m")
 	clip(output, title, width)
 	strings.write_string(output, "\x1b[0m")
 	review := app.review
@@ -201,8 +194,9 @@ review_pane :: proc(app: ^App, output: ^strings.Builder, x, y, width, height: in
 		line := review.lines[review.top + i]
 		move_to(output, y + 1 + i, x)
 		text := right ? line.disk : line.mine
+		strings.write_string(output, FG)
 		if line.changed {
-			strings.write_string(output, "\x1b[7m")
+			strings.write_string(output, right ? BG_ADDED + GREEN : BG_REMOVED + RED)
 			if text == "" {
 				text = "·"
 			} else if strings.has_suffix(text, "\r\n") {
@@ -238,10 +232,8 @@ screen :: proc(app: ^App) -> string {
 	strings.write_string(&output, "\x1b[?25l\x1b[0m\x1b[H\x1b[2J")
 	row, column := -1, 0
 	switch app.panel {
-	case .Edit, .Manual, .Prompt:
+	case .Edit, .Manual, .Prompt, .Picker:
 		row, column = document_view(app, &output)
-	case .Picker:
-		picker_view(app, &output)
 	case .Confirm:
 		path := app.confirm == "Open URL" ? app.destination : app.approved_path
 		lines := layout(path, app.width, nil, true)
@@ -256,25 +248,25 @@ screen :: proc(app: ^App) -> string {
 	case .Review, .Resolve, .Preview:
 		review_view(app, &output)
 	}
-	move_to(&output, app.height - 1, 0)
-	if app.panel == .Prompt || app.panel == .Picker {
+	if app.panel == .Prompt {
 		row = app.height - 1
-		prefix := cat(app.prompt, " ")
-		before := cat(prefix, app.query[:app.query_cursor])
-		width := 0
-		for i := 0; i < len(before); {
-			next := next_char(before, i)
-			width += grapheme_width(display_text(before[i:next]))
-			i = next
-		}
-		skip := max(0, width - app.width + 1)
-		column = clip(&output, before, app.width, skip)
-		clip(&output, app.query[app.query_cursor:], app.width - column)
+		move_to(&output, row, 0)
+		strings.write_string(&output, FG + "\x1b[2K")
+		used := clip(&output, cat(app.prompt, " "), max(0, app.width - 1))
+		column = used + query_view(app, &output, app.width - used)
+		strings.write_string(&output, RESET)
 	} else {
-		clip(&output, status(app), app.width)
+		write_status(app, &output, "")
+	}
+	if app.panel == .Picker {
+		row, column = picker_overlay(app, &output)
+	} else if app.panel == .Edit || app.panel == .Manual {
+		hints_overlay(app, &output)
 	}
 	if row >= 0 {
 		move_to(&output, row, column)
+		bar := app.mode == .Insert || app.panel == .Prompt || app.panel == .Picker
+		strings.write_string(&output, bar ? "\x1b[6 q" : "\x1b[2 q")
 		strings.write_string(&output, "\x1b[?25h")
 	}
 	return strings.to_string(output)

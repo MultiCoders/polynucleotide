@@ -109,7 +109,7 @@ picker_page_size :: proc(app: ^App) -> int {
 
 // Keep a whole terminal cell available for the cursor, even when a wide
 // character straddles the left edge of the visible query.
-picker_query :: proc(app: ^App, output: ^strings.Builder, width: int) -> int {
+query_view :: proc(app: ^App, output: ^strings.Builder, width: int) -> int {
 	start := app.query_cursor
 	column := 0
 	for start > 0 {
@@ -216,7 +216,7 @@ picker_overlay :: proc(app: ^App, output: ^strings.Builder) -> (row, column: int
 	}
 	move_to(output, row, column)
 	strings.write_string(output, BG_POPUP + FG)
-	column += picker_query(app, output, width)
+	column += query_view(app, output, width)
 	strings.write_string(output, "\x1b[0m")
 	return
 }
