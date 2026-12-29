@@ -4,6 +4,7 @@ import "core:crypto/hash"
 import "core:encoding/cbor"
 import "core:encoding/hex"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
 
@@ -24,7 +25,27 @@ HISTORY_LIMIT :: 16 * 1024 * 1024
 HISTORY_STEPS :: 100
 CHECKSUM_BYTES :: 32
 
-history_path :: proc(path, state_home: string, create: bool) -> string {
+// Inspect the nearest existing ancestor before creating a state directory.
+// Resolving it catches XDG_STATE_HOME redirected into the notes by a symlink.
+state_outside_notes :: proc(directory, root: string) -> bool {
+	if root == "" {
+		return true
+	}
+	ancestor := directory
+	for ancestor != "" {
+		resolved, err := filepath.abs(ancestor)
+		if err == nil {
+			return root != "/" && resolved != root && !strings.has_prefix(resolved, cat(root, "/"))
+		}
+		if err != .Not_Exist || ancestor == "/" {
+			return false
+		}
+		ancestor = os.dir(ancestor)
+	}
+	return false
+}
+
+history_path :: proc(path, state_home: string, create: bool, root := "") -> string {
 	home := state_home
 	if home == "" {
 		home = os.get_env("XDG_STATE_HOME", context.allocator)
@@ -38,6 +59,9 @@ history_path :: proc(path, state_home: string, create: bool) -> string {
 	}
 	directory := cat(home, "/polynucleotide")
 	if create {
+		if !state_outside_notes(directory, root) {
+			return ""
+		}
 		err := os.make_directory_all(directory, {.Read_User, .Write_User, .Execute_User})
 		if err != nil && err != .Exist {
 			return ""
@@ -47,7 +71,8 @@ history_path :: proc(path, state_home: string, create: bool) -> string {
 	info: linux.Stat
 	if linux.lstat(strings.clone_to_cstring(directory), &info) != nil ||
 	   info.uid != linux.geteuid() ||
-	   info.mode != linux.S_IFDIR + PRIVATE_FILE + {.IXUSR} {
+	   info.mode != linux.S_IFDIR + PRIVATE_FILE + {.IXUSR} ||
+	   !state_outside_notes(directory, root) {
 		return ""
 	}
 	key := hex.encode(hash.hash_string(.SHA256, path))
@@ -91,8 +116,34 @@ bounded_record :: proc(path: string, history: History) -> (record: History_Recor
 	return
 }
 
-store_history :: proc(path: string, history: History, state_home := "") -> string {
-	destination := history_path(path, state_home, true)
+// The checksum is the last revision this buffer has seen. If a second
+// editor saved a new journal, only replace it when its edits are on disk.
+may_replace_history :: proc(path, destination: string, expected: [CHECKSUM_BYTES]byte) -> bool {
+	fd, err := linux.open(strings.clone_to_cstring(destination), {.NOFOLLOW, .CLOEXEC, .NONBLOCK})
+	if err != nil {
+		return err == .ENOENT
+	}
+	defer linux.close(fd)
+	revision: [CHECKSUM_BYTES]byte
+	count, failure := linux.read(fd, revision[:])
+	if failure != nil || count != len(revision) {
+		return false
+	}
+	if revision == expected {
+		return true
+	}
+	other, found := decode_history(path, destination, nil)
+	return found && other.base_exists && other.base == other.current.text
+}
+
+store_history :: proc(
+	path: string,
+	history: History,
+	checksum: ^[CHECKSUM_BYTES]byte = nil,
+	state_home := "",
+	root := "",
+) -> string {
+	destination := history_path(path, state_home, true, root)
 	if destination == "" {
 		return "cannot use private state directory"
 	}
@@ -106,13 +157,44 @@ store_history :: proc(path: string, history: History, state_home := "") -> strin
 	}
 	data := builder.buf[:]
 	hash.hash_bytes_to_buffer(.SHA256, data[CHECKSUM_BYTES:], data[:CHECKSUM_BYTES])
-	return replace_file(destination, data)
+	if checksum == nil {
+		return replace_file(destination, data)
+	}
+	directory := strings.clone_to_cstring(os.dir(destination))
+	dir, open_error := linux.open(directory, {.DIRECTORY, .CLOEXEC, .NOFOLLOW})
+	if open_error != nil {
+		return "cannot open state directory"
+	}
+	defer linux.close(dir)
+	if linux.flock(dir, {.EX, .NB}) != nil {
+		return "state directory busy"
+	}
+	if !may_replace_history(path, destination, checksum^) {
+		return "previous recovery data changed or unreadable, kept intact"
+	}
+	if failure := replace_file(destination, data); failure != "" {
+		return failure
+	}
+	copy(checksum[:], data[:CHECKSUM_BYTES])
+	return ""
 }
 
 // Decoded snapshots are owned by the caller's arena. Only replay them after
 // comparing the stored base and existence flag against the freshly read disk.
-load_history :: proc(path: string, state_home := "") -> (History, bool) {
-	source := history_path(path, state_home, false)
+load_history :: proc(
+	path: string,
+	checksum: ^[CHECKSUM_BYTES]byte = nil,
+	state_home := "",
+	root := "",
+) -> (
+	History,
+	bool,
+) {
+	source := history_path(path, state_home, false, root)
+	return decode_history(path, source, checksum)
+}
+
+decode_history :: proc(path, source: string, checksum: ^[CHECKSUM_BYTES]byte) -> (History, bool) {
 	info: linux.Stat
 	if source == "" ||
 	   linux.lstat(strings.clone_to_cstring(source), &info) != nil ||
@@ -149,6 +231,9 @@ load_history :: proc(path: string, state_home := "") -> (History, bool) {
 		if !valid_snapshot(snapshot) {
 			return {}, false
 		}
+	}
+	if checksum != nil {
+		copy(checksum[:], data[:CHECKSUM_BYTES])
 	}
 	return history, true
 }
