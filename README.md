@@ -9,6 +9,27 @@ odin build .
 
 With a file alone, its containing directory becomes the root. With a directory alone, the editor opens its `index.md`. With no arguments it uses the working directory. A missing note stays in memory until you explicitly save it. A command-line file path is relative to the shell's working directory. Paths in `:e` are relative to the notes root.
 
+## Display
+
+Press Space in Normal mode to see the key legend over the document. Space then `b` opens a searchable buffer picker. Wide windows also show the selected buffer's current text, including unsaved edits. Escape closes either overlay.
+
+Space then `z` toggles a centered writing column. The text stays left-aligned and wraps at one third of the terminal width. The status line, pickers and review panes keep their usual size. The setting is shared by open buffers for this session.
+
+| Command | Width |
+| --- | --- |
+| `:center` | Toggle centered writing |
+| `:center on` or startup flag `--center` | Center in every editing mode |
+| `:center insert` | Center on `i` or any other entry to Insert mode, restore full width on Escape |
+| `:center off` | Use the full terminal width |
+
+The built-in truecolor palette matches Helix's `everforest_dark` with the document background left to the terminal. The editor uses your terminal font and preserves transparency. Changes to Helix's configuration do not update Polynucleotide.
+
+### Syntax highlighting
+
+Label a Markdown fence with a language name, for example ```` ```python ```` or `~~~odin`. Unrecognized or unlabeled blocks use one code color. Raw Markdown view disables formatting, including fence highlighting. Opening a supported source file directly or with `:e` selects the language by the resolved file's extension. In these files, Markdown punctuation stays literal and Enter and Space then `x` do not follow links or toggle tasks.
+
+Built-in languages are Odin, Nix, C, C++, Python, shell, JavaScript, TypeScript, Rust, Go, Java, VHDL, JSON, YAML, TOML, Typst and SQL. Common aliases such as `py`, `sh`, `js`, `ts` and `rs` work as fence labels. No installed compiler, interpreter, Helix runtime or language server is needed.
+
 ## Editing
 
 The cursor selects a grapheme. Press `v` and move to extend, then act on the selection. Escape returns to Normal. A number before a motion repeats it. Offsets in the editor always refer to the original UTF-8 bytes, including concealed Markdown. Move inside a formatted element to reveal it or press Space then `r` for raw source.
@@ -54,6 +75,14 @@ When disk contents change, `:review` compares the buffer and disk. Arrows and Pa
 
 Undo and recovery use private files in `$XDG_STATE_HOME/polynucleotide`, defaulting to `~/.local/state/polynucleotide`. Keep that directory outside the notes root. State is bounded to 100 undo/redo snapshots and a 16 MiB record per resolved path. The current text and base take priority. If they exceed the budget or another session owns newer unsaved recovery data, the editor reports a recovery error. Saving the note remains available. The journal flushes after 300 ms of inactivity or roughly every two seconds of continuous typing. A crash can lose edits since the last journal update. Reopening offers unsaved text for review and ignores stale clean history.
 
+## Known limits
+
+- **Large documents.** A redraw builds cells for the entire document, including off-screen text. Vertical motions also compute the layout. Code highlighting scans whole files or fenced blocks. Undo stores whole snapshots. Long notes can therefore cost more memory and typing time. No maximum responsive note size has been measured.
+- **Markdown.** The renderer recognizes a line-oriented subset. Reference links, nested list continuations, fences inside block quotes and complex combinations of emphasis can render differently from CommonMark. Use Space then `r` to check the source.
+- **Highlighting.** The lexer works from tokens and neighboring characters. It can misclassify identifiers, interpolated strings, embedded languages and ambiguous punctuation. [Helix uses Tree-sitter grammars and queries](https://docs.helix-editor.com/guides/adding_languages.html). Matching its palette does not guarantee identical token colors.
+- **Editing.** Vertical motion through a short row can lose the original column. Pair matching counts delimiters even inside quoted strings and comments. See [Differences from Helix](#differences-from-helix) for multi-selection, repeat and search behavior.
+- **Review.** An unmatched region exceeding four million comparison cells falls back to one conservative hunk. Independent changes in a large file can therefore require manual resolution.
+
 ## Development
 
 ```sh
@@ -66,6 +95,6 @@ python3 tests/terminal.py
 The Python standard-library suite drives the binary through pseudo-terminals with temporary notes and state. It uses a mock URL opener. See [features.md](features.md) for the checklist and [AGENTS.md](AGENTS.md) for design constraints.
 
 - `buffer.odin`, `editing.odin` and `graphemes.odin` own source edits, selections and movement. A snapshot owns its text and selections. Undo moves snapshots between stacks.
-- `markdown.odin`, `layout.odin` and `tables.odin` produce source-mapped cells. `screen.odin` emits terminal escapes. `terminal.odin`, `input.odin` and `commands.odin` handle the event loop, decoding and dispatch.
-- `notes.odin` indexes names and resolves links. `storage.odin` and `history.odin` manage durable writes. `review.odin` handles decisions. `diff.odin` shares a line alignment between review and three-way merge. An unmatched region exceeding four million comparison cells falls back to one conservative hunk. This can request manual resolution of independent edits in large files.
+- `markdown.odin`, `layout.odin` and `tables.odin` produce source-mapped cells. `syntax.odin` classifies source bytes. `theme.odin` maps syntax to terminal colors. `screen.odin` and `overlays.odin` draw the document and floating panels. `terminal.odin`, `input.odin` and `commands.odin` handle the event loop, decoding and dispatch.
+- `notes.odin` indexes names and resolves links. `storage.odin` and `history.odin` manage durable writes. `review.odin` handles decisions. `diff.odin` shares a line alignment between review and three-way merge.
 - The frame arena is cleared between keys. Persistent strings and snapshots use the heap. Review, picker and index each have their own arena. Avoid retaining source slices across edits or references across an arena reset.

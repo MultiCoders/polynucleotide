@@ -306,7 +306,7 @@ class Editor(unittest.TestCase):
         output, display = pty.openpty()
         self.addCleanup(os.close, display)
         process = subprocess.Popen(
-            [EDITOR, *options, self.note], stdin=self.slave, stdout=display, stderr=self.slave,
+            [EDITOR, self.note], stdin=self.slave, stdout=display, stderr=self.slave,
             env=dict(os.environ, XDG_STATE_HOME=str(self.state)),
         )
         self.addCleanup(self.cleanup_process, process)
