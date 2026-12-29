@@ -1,0 +1,48 @@
+package main
+
+import "core:mem/virtual"
+import "core:strings"
+import "core:testing"
+
+@(test)
+merge_independent_changes :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	cases := [][4]string {
+		{"a\r\nb\r\nc", "A  \r\nb\r\nc", "a\r\nb\r\nC", "A  \r\nb\r\nC"},
+		{"a\nb\n", "A\nb\n", "a\nB\n", "A\nB\n"},
+		{"a\nb", "b", "a\nb\nc", "b\nc"},
+		{"a\nb\n", "before\na\nb\n", "a\nb\nafter", "before\na\nb\nafter"},
+		{"", "new", "new", "new"},
+		{"ab", "", "", ""},
+		{"x\nx\n", "x\n", "x\nx\n", "x\n"},
+	}
+	for example in cases {
+		output := strings.builder_make()
+		for part in merge_text(example[0], example[1], example[2]) {
+			testing.expect(t, !part.conflict)
+			strings.write_string(&output, part.mine)
+		}
+		testing.expect_value(t, strings.to_string(output), example[3])
+	}
+}
+
+@(test)
+merge_conflicts :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	parts := merge_text("a\nb\nc", "A\nb\nC", "1\nb\n3")
+	testing.expect_value(t, len(parts), 3)
+	testing.expect_value(t, parts[0], Part{"A\n", "1\n", true})
+	testing.expect_value(t, parts[2], Part{"C", "3", true})
+	parts = merge_text("a\nb\nc\nd", "X\nd", "a\nY\nc\nD")
+	testing.expect_value(t, parts[0], Part{"X\n", "a\nY\nc\n", true})
+	testing.expect_value(t, parts[1].mine, "D")
+	parts = merge_text("tail", "A\ntail", "B\ntail")
+	testing.expect_value(t, parts[0], Part{"A\n", "B\n", true})
+	rows := diff_lines("a\nb\n", "a\nadded\nb\n")
+	testing.expect_value(t, rows[1], Diff_Line{"", "added\n", true})
+	testing.expect(t, !rows[2].changed)
+}
