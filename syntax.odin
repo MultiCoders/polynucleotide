@@ -478,7 +478,26 @@ highlight_code :: proc(text: string, language: Language) -> []Syntax {
 	}
 	words := code_words(language)
 	defer delete(words)
-	for start := 0; start < len(text); {
+	lex_code(text, 0, language, words, colors)
+	return colors
+}
+
+// Color text from start, which must lie between tokens. Note the line starts
+// that lie between tokens as well.
+lex_code :: proc(
+	text: string,
+	start: int,
+	language: Language,
+	words: map[string]Syntax,
+	colors: []Syntax,
+	resumable: ^[dynamic]int = nil,
+) {
+	for start := start; start < len(text); {
+		if resumable != nil && (start == 0 || text[start - 1] == '\n') {
+			if len(resumable) == 0 || resumable[len(resumable) - 1] < start {
+				append(resumable, start)
+			}
+		}
 		if text[start] == '"' || text[start] == '\'' || text[start] == '`' {
 			if delimiter := code_delimiter(text[start:], language); delimiter != "" {
 				start = code_string(text, start, delimiter, language, colors)
@@ -491,5 +510,4 @@ highlight_code :: proc(text: string, language: Language) -> []Syntax {
 		}
 		start = end
 	}
-	return colors
 }

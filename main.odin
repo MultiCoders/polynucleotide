@@ -21,6 +21,7 @@ init_app :: proc(app: ^App, root: string, settings := DEFAULT_SETTINGS) {
 
 free_buffer :: proc(buffer: ^Buffer) {
 	free_snap(buffer.snapshot)
+	free_layout(&buffer.layout)
 	clear_stack(&buffer.past)
 	clear_stack(&buffer.future)
 	delete(buffer.past)
@@ -31,6 +32,7 @@ free_buffer :: proc(buffer: ^Buffer) {
 }
 
 destroy_app :: proc(app: ^App) {
+	collect_journal(app, wait = true)
 	if app.watch >= 0 {
 		linux.close(app.watch)
 	}
@@ -45,7 +47,6 @@ destroy_app :: proc(app: ^App) {
 	delete(app.back)
 	delete(app.forward)
 	delete(app.before_insert, heap())
-	delete(app.row_counts)
 	for value in app.registers {
 		delete(value, heap())
 	}

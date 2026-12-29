@@ -137,26 +137,26 @@ may_replace_history :: proc(path, destination: string, expected: [CHECKSUM_BYTES
 	return found && other.base_exists && other.base == other.current.text
 }
 
-store_history :: proc(
-	path: string,
-	history: History,
-	checksum: ^[CHECKSUM_BYTES]byte = nil,
-	state_home := "",
-	root := "",
-) -> string {
-	destination := history_path(path, state_home, true, root)
-	if destination == "" {
-		return "cannot use private state directory"
-	}
+// Copies everything it needs, so the result stays valid while editing goes on.
+// The checksum in front is left for write_history.
+encode_history :: proc(path: string, history: History) -> ([]byte, string) {
 	record, size := bounded_record(path, history)
 	if size > HISTORY_LIMIT {
-		return "note exceeds recovery limit"
+		return nil, "note exceeds recovery limit"
 	}
 	builder, err := strings.builder_make(CHECKSUM_BYTES, size)
 	if err != nil || cbor.marshal_into_builder(&builder, record) != nil {
-		return "cannot encode history"
+		return nil, "cannot encode history"
 	}
-	data := builder.buf[:]
+	return builder.buf[:], ""
+}
+
+// Touches no editor state, so it can run on another thread.
+write_history :: proc(
+	path, destination: string,
+	data: []byte,
+	checksum: ^[CHECKSUM_BYTES]byte,
+) -> string {
 	hash.hash_bytes_to_buffer(.SHA256, data[CHECKSUM_BYTES:], data[:CHECKSUM_BYTES])
 	if checksum == nil {
 		return replace_file(destination, data)
@@ -178,6 +178,24 @@ store_history :: proc(
 	}
 	copy(checksum[:], data[:CHECKSUM_BYTES])
 	return ""
+}
+
+store_history :: proc(
+	path: string,
+	history: History,
+	checksum: ^[CHECKSUM_BYTES]byte = nil,
+	state_home := "",
+	root := "",
+) -> string {
+	destination := history_path(path, state_home, true, root)
+	if destination == "" {
+		return "cannot use private state directory"
+	}
+	data, failure := encode_history(path, history)
+	if failure != "" {
+		return failure
+	}
+	return write_history(path, destination, data, checksum)
 }
 
 // Decoded snapshots are owned by the caller's arena. Only replay them after

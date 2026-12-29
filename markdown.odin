@@ -50,41 +50,62 @@ run_end :: proc(source: string, start: int) -> int {
 	return after
 }
 
+// The delimiter of an open code block, or zero outside one.
+Fence :: struct {
+	character: u8,
+	length:    u32,
+}
+
+skip_blanks :: proc(line: string, start: int) -> int {
+	at := start
+	for at < len(line) && (line[at] == ' ' || line[at] == '\t') {
+		at += 1
+	}
+	return at
+}
+
+// The state after a line that begins at start and ends with the string.
+fence_after :: proc(line: string, start: int, fence: Fence) -> Fence {
+	at := skip_blanks(line, start)
+	if at == len(line) || line[at] != '`' && line[at] != '~' {
+		return fence
+	}
+	after := run_end(line, at)
+	if fence == {} {
+		return after - at >= 3 ? {line[at], u32(after - at)} : {}
+	}
+	closes :=
+		line[at] == fence.character &&
+		after - at >= int(fence.length) &&
+		strings.trim_space(line[after:]) == ""
+	return closes ? {} : fence
+}
+
+// Find the marks of one line. Only fences reach across lines.
+line_marks :: proc(marks: ^[dynamic]Mark, line: string, start: int, fence: Fence) {
+	at := skip_blanks(line, start)
+	end := len(line)
+	if at == end {
+		return
+	}
+	if after := fence_after(line, start, fence); after != fence {
+		info := fence == {} ? line[run_end(line, at):] : ""
+		append(marks, Mark{start, end, start, end, .Fence, info})
+	} else if fence != {} {
+		append(marks, Mark{start, end, start, end, .Code, ""})
+	} else {
+		at = block_prefix(marks, line, at)
+		inline_marks(marks, line, at, 0)
+	}
+}
+
 markdown :: proc(source: string) -> []Mark {
 	marks := [dynamic]Mark{}
-	fence := ""
+	fence: Fence
 	for start := 0; start < len(source); start = line_after(source, start) {
-		end := line_end(source, start)
-		line := source[:end]
-		at := start
-		for at < end && (line[at] == ' ' || line[at] == '\t') {
-			at += 1
-		}
-		if at == end {
-			continue
-		}
-		if fence != "" {
-			closes :=
-				strings.has_prefix(line[at:], fence) &&
-				strings.trim_space(line[run_end(line, at):]) == ""
-			if closes {
-				fence = ""
-				append(&marks, Mark{start, end, start, end, .Fence, ""})
-			} else {
-				append(&marks, Mark{start, end, start, end, .Code, ""})
-			}
-			continue
-		}
-		if line[at] == '`' || line[at] == '~' {
-			after := run_end(line, at)
-			if after - at >= 3 {
-				fence = line[at:after]
-				append(&marks, Mark{start, end, start, end, .Fence, line[after:]})
-				continue
-			}
-		}
-		at = block_prefix(&marks, line, at)
-		inline_marks(&marks, line, at, 0)
+		line := source[:line_end(source, start)]
+		line_marks(&marks, line, start, fence)
+		fence = fence_after(line, start, fence)
 	}
 	return marks[:]
 }

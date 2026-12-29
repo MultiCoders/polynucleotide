@@ -136,6 +136,7 @@ wrap_whole_words :: proc(t: ^testing.T) {
 			{"ab 界界", 5, {"ab ", "界界 "}},
 			{"to **bold** x", 6, {"to ", "bold x"}},
 			{"ab\tcd", 7, {"ab    ", "cd "}},
+			{"a bcd\te", 6, {"a bcd", "    e "}}, // A word and its tab can exceed a row.
 		}) {
 		rows := layout(expected.source, expected.width, nil, false)
 		testing.expect_value(t, len(rows), len(expected.rows))
@@ -209,7 +210,9 @@ same_layout :: proc(app: ^App) -> bool {
 			}
 		}
 	}
-	for offset in 0 ..= len(buffer.snapshot.text) {
+	length := len(buffer.snapshot.text)
+	for sample in 0 ..= min(length, 1000) {
+		offset := length > 1000 ? rand.int_max(length + 1) : sample
 		row, column := locate(&document, offset)
 		expected_row, expected_column := cell_at(expected, offset)
 		if row != expected_row || column != expected_column {
@@ -232,6 +235,7 @@ FRAGMENTS := [?]string {
 	"\n|a|b|\n|-|-|\n|long cell|界|\n",
 	"\n|-|-|\n",
 	"\n---|---\n",
+	"\n- |--\n",
 	"|",
 	"|x",
 	"-",
@@ -265,17 +269,23 @@ lazy_layout_matches_full_layout :: proc(t: ^testing.T) {
 	context.allocator = virtual.arena_allocator(&arena)
 	moves := []string{"up", "down", "left", "right", "pageup", "pagedown", "home", "end", "w", "C"}
 	for path in ([]string{"note.md", "code.py"}) {
-		for _ in 0 ..< 60 {
+		for document in 0 ..< 60 {
 			app: App
 			init_app(&app, "/notes")
 			defer destroy_app(&app)
 			buffer := new(Buffer, heap())
 			append(&app.buffers, buffer)
 			app.buffer = buffer
-			init_buf(buffer, "")
+			// One in twenty has enough code to use the cache for long regions.
+			start := ""
+			if document % 20 == 0 {
+				code := strings.repeat("x = call(1) # note\n\"\"\"a\nb\"\"\"\n", 600)
+				start = path == "note.md" ? cat("```python\n", code) : code
+			}
+			init_buf(buffer, start)
 			buffer.disk.path = keep(path)
 			app.width, app.height = 30, 8
-			for step in 0 ..< 60 {
+			for step in 0 ..< (start == "" ? 60 : 12) {
 				length := len(buffer.snapshot.text)
 				switch rand.int_max(12) {
 				case 0 ..= 4:
@@ -306,7 +316,7 @@ lazy_layout_matches_full_layout :: proc(t: ^testing.T) {
 						app.width,
 						app.raw,
 						positions(buffer),
-						buffer.snapshot.text,
+						buffer.snapshot.text[:min(2000, len(buffer.snapshot.text))],
 					)
 					return
 				}
@@ -314,5 +324,27 @@ lazy_layout_matches_full_layout :: proc(t: ^testing.T) {
 				free_all(context.temp_allocator)
 			}
 		}
+	}
+}
+
+// Revealing the bullet on the second line turns it into a table rule.
+@(test)
+cursor_makes_a_table :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	buffer: Buffer
+	init_buf(&buffer, "a|b\n- |--\nlong|c\n\nd|e")
+	defer free_buffer(&buffer)
+	app := App {
+		buffer = &buffer,
+		width  = 30,
+		height = 8,
+	}
+	for cursor in 0 ..= len(buffer.snapshot.text) {
+		point(&buffer, cursor)
+		testing.expect(t, same_layout(&app))
+		document := document_layout(&app, &buffer)
+		testing.expect_value(t, len(document.tables), cursor == 4 ? 1 : 0)
 	}
 }

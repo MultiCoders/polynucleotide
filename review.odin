@@ -3,35 +3,114 @@ package main
 import "core:mem/virtual"
 import "core:path/filepath"
 import "core:strings"
+import "core:thread"
 import "core:time"
 
 RECOVERY_ERROR :: "Recovery error: "
 
+buffer_history :: proc(buffer: ^Buffer) -> History {
+	return {
+		base = buffer.disk.text,
+		base_exists = buffer.disk.exists,
+		paused = buffer.paused,
+		past = buffer.past[:],
+		current = buffer.snapshot,
+		future = buffer.future[:],
+	}
+}
+
+// Write the journal now and wait for it.
 persist :: proc(app: ^App, buffer: ^Buffer) {
+	collect_journal(app, wait = true)
 	if !buffer.journal {
 		return
 	}
-	history := History {
-		base        = buffer.disk.text,
-		base_exists = buffer.disk.exists,
-		paused      = buffer.paused,
-		past        = buffer.past[:],
-		current     = buffer.snapshot,
-		future      = buffer.future[:],
-	}
+	buffer.journal = false
 	failure := store_history(
 		buffer.disk.path,
-		history,
+		buffer_history(buffer),
 		&buffer.recovery_checksum,
 		app.state_home,
 		app.root,
 	)
+	journal_result(app, buffer, failure)
+}
+
+// One journal being hashed and synced to disk while editing continues. The
+// thread owns the arena and everything in it until it is done.
+Journal_Job :: struct {
+	thread:            ^thread.Thread, // Nil when idle.
+	arena:             virtual.Arena,
+	buffer:            ^Buffer,
+	path, destination: string,
+	data:              []byte,
+	checksum:          [CHECKSUM_BYTES]byte,
+	failure:           string,
+}
+
+// Without a running event loop nobody would collect the result, so wait.
+persist_in_background :: proc(app: ^App, buffer: ^Buffer) {
+	if !app.ready {
+		persist(app, buffer)
+		return
+	}
+	job := &app.journal_job
+	if job.thread != nil {
+		return // Still pending, so idle tries again.
+	}
+	context.allocator = virtual.arena_allocator(&job.arena)
+	path := buffer.disk.path
+	destination := history_path(path, app.state_home, true, app.root)
+	failure := destination == "" ? "cannot use private state directory" : ""
+	data: []byte
+	if failure == "" {
+		data, failure = encode_history(path, buffer_history(buffer))
+	}
+	buffer.journal = false
+	if failure == "" {
+		job.buffer = buffer
+		job.path = strings.clone(path)
+		job.destination = destination
+		job.data = data
+		job.checksum = buffer.recovery_checksum
+		job.thread = thread.create_and_start_with_data(job, run_journal_job)
+		if job.thread != nil {
+			return
+		}
+		failure = write_history(path, destination, data, &buffer.recovery_checksum)
+	}
+	journal_result(app, buffer, failure)
+	virtual.arena_destroy(&job.arena)
+}
+
+run_journal_job :: proc(data: rawptr) {
+	job := (^Journal_Job)(data)
+	context.allocator = virtual.arena_allocator(&job.arena)
+	context.temp_allocator = context.allocator
+	job.failure = write_history(job.path, job.destination, job.data, &job.checksum)
+}
+
+collect_journal :: proc(app: ^App, wait := false) -> (finished: bool) {
+	job := &app.journal_job
+	if job.thread == nil || !wait && !thread.is_done(job.thread) {
+		return false
+	}
+	thread.destroy(job.thread) // Joins it first.
+	job.thread = nil
+	job.buffer.recovery_checksum = job.checksum
+	journal_result(app, job.buffer, job.failure)
+	virtual.arena_destroy(&job.arena)
+	return true
+}
+
+journal_result :: proc(app: ^App, buffer: ^Buffer, failure: string) {
 	already_failed := buffer.recovery_failed
 	buffer.recovery_failed = failure != ""
 	// Another editor holds the lock only briefly. Keep the edits pending and
 	// back off. Other failures wait for the next edit.
-	buffer.journal = failure == HISTORY_BUSY
-	if buffer.journal {
+	busy := failure == HISTORY_BUSY
+	if busy {
+		buffer.journal = true
 		buffer.journal_failed = time.tick_now()
 		buffer.journal_retry = clamp(
 			2 * buffer.journal_retry,
@@ -42,7 +121,7 @@ persist :: proc(app: ^App, buffer: ^Buffer) {
 		buffer.journal_retry = 0
 	}
 	// The status line keeps showing a recovery error between retries.
-	if failure != "" && !(buffer.journal && already_failed) {
+	if failure != "" && !(busy && already_failed) {
 		say(app, cat(RECOVERY_ERROR, failure))
 	} else if failure == "" && strings.has_prefix(app.message, RECOVERY_ERROR) {
 		say(app, "")
@@ -156,19 +235,21 @@ save :: proc(app: ^App, buffer: ^Buffer, manual: bool) -> bool {
 	buffer.journal = true
 	app.stale = true
 	say(app, "Saved")
-	persist(app, buffer)
+	persist_in_background(app, buffer)
 	return true
 }
 
 idle :: proc(app: ^App) -> (updated: bool) {
+	updated = collect_journal(app)
 	for buffer in app.buffers {
 		elapsed := time.tick_since(buffer.edited)
 		// Even continuous typing should leave a recent crash snapshot.
 		if buffer.journal &&
+		   app.journal_job.thread == nil &&
 		   time.tick_since(buffer.journal_failed) >= buffer.journal_retry &&
 		   (elapsed >= 300 * time.Millisecond ||
 				   time.tick_since(buffer.journal_started) >= 2 * time.Second) {
-			persist(app, buffer)
+			persist_in_background(app, buffer)
 			updated = true
 		}
 		if app.autosave > 0 &&

@@ -48,6 +48,7 @@ Buffer :: struct {
 	edited, journal_started:      time.Tick,
 	journal_failed:               time.Tick,
 	journal_retry:                time.Duration, // Zero unless waiting for a busy directory.
+	layout:                       Layout_Cache,
 }
 
 Review :: struct {
@@ -97,7 +98,7 @@ App :: struct {
 	index_mem:                                    virtual.Arena,
 	notes:                                        []Note,
 	stale:                                        bool,
-	row_counts:                                   map[u64]int, // See count_rows.
+	journal_job:                                  Journal_Job,
 }
 
 // The event loop releases its frame allocator after each batch of keys.
@@ -267,8 +268,7 @@ apply_edits :: proc(app: ^App, edits: []Edit) {
 	}
 	buffer := current(app)
 	source := buffer.snapshot.text
-	output := strings.builder_make()
-	points := [dynamic]Sel{}
+	size := len(source)
 	position := 0
 	for edit in edits {
 		if edit.start < position ||
@@ -277,17 +277,33 @@ apply_edits :: proc(app: ^App, edits: []Edit) {
 			say(app, "Overlapping or invalid edits · no changes applied")
 			return
 		}
-		strings.write_string(&output, source[position:edit.start])
-		strings.write_string(&output, edit.value)
+		size += len(edit.value) - (edit.end_exclusive - edit.start)
 		position = edit.end_exclusive
-		caret := strings.builder_len(output)
-		append(&points, Sel{caret, caret})
 	}
-	strings.write_string(&output, source[position:])
-	result := strings.to_string(output)
+	// Write the new text once, straight into the memory that will hold it.
+	output, err := make([]byte, size, heap())
+	if err != nil {
+		say(app, "Not enough memory · no changes applied")
+		return
+	}
+	points := make([]Sel, len(edits))
+	caret := 0
+	position = 0
+	for edit, index in edits {
+		caret += copy(output[caret:], source[position:edit.start])
+		caret += copy(output[caret:], edit.value)
+		position = edit.end_exclusive
+		points[index] = {caret, caret}
+	}
+	copy(output[caret:], source[position:])
+	result := string(output)
 	if result != source {
 		checkpoint(app)
-		put(&buffer.snapshot.text, result)
+		delete(buffer.snapshot.text, heap())
+		buffer.snapshot.text = result
+	} else {
+		delete(output, heap())
+		result = source
 	}
 	for &selection in points {
 		cursor := boundary(result, selection.cursor)
@@ -296,7 +312,7 @@ apply_edits :: proc(app: ^App, edits: []Edit) {
 		}
 		selection = {cursor, cursor}
 	}
-	select_all(buffer, points[:])
+	select_all(buffer, points)
 }
 
 modify :: proc(app: ^App, operation, value: string) {

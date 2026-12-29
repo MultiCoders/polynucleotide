@@ -313,6 +313,40 @@ class Editor(unittest.TestCase):
         self.wait_for("Xfirst")
         self.finish("k:q!\r")
 
+    def test_background_journal(self):
+        # Large enough that writing the journal overlaps with the next keys.
+        text = "".join(f"line {i} with some words\n" for i in range(60000))
+        self.finish()
+        self.note.write_text(text)
+        for delay in (0.3, 0.33, 0.37):
+            # Discarding must win over a journal that is still being written.
+            self.start()
+            self.wait_for("Normal")
+            self.send("iX\x1b")
+            self.wait_for("modified")
+            time.sleep(delay)
+            self.finish(":q!\r")
+            self.start()
+            frame = self.wait_for("Normal")
+            self.assertNotIn(b"Recovered", frame)
+            self.finish()
+            self.assertEqual(self.note.read_text(), text)
+        # Edits made during a write reach the next journal.
+        self.start()
+        self.wait_for("Normal")
+        self.send("iA")
+        self.wait_for("modified")
+        time.sleep(0.32)
+        self.send("B\x1b")
+        time.sleep(1.5)
+        self.process.kill()
+        self.process.wait()
+        termios.tcsetattr(self.slave, termios.TCSANOW, self.original)
+        self.start()
+        self.wait_for("Recovered")
+        self.wait_for("ABline 0")
+        self.finish("k:q!\r")
+
     def test_paste_resize_and_discard(self):
         self.wait_for("Normal")
         self.resize(5, 6)

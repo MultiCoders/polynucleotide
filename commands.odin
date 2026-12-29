@@ -36,6 +36,9 @@ restore_saved_snapshot :: proc(buffer: ^Buffer) {
 }
 
 quit_editor :: proc(app: ^App, discard: bool) {
+	// A journal still being written could otherwise bring back edits that are
+	// about to be discarded.
+	collect_journal(app, wait = true)
 	for buffer in app.buffers {
 		if !dirty(buffer) {
 			continue
