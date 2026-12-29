@@ -3,9 +3,11 @@
 A Linux terminal editor for a directory of ordinary Markdown notes. Build with Odin and run from a terminal. The implementation uses Odin's core packages and Linux system calls. Opening an approved HTTP or HTTPS link uses `xdg-open`.
 
 ```sh
-odin build .
+odin build . -o:speed
 ./polynucleotide --root ~/notes ~/notes/Journal/Today.md
 ```
+
+The optimized build takes most of a minute to compile and redraws about three times faster than plain `odin build .`.
 
 With a file alone, its containing directory becomes the root. With a directory alone, the editor opens its `index.md`. With no arguments it uses the working directory. A missing note stays in memory until you explicitly save it. A command-line file path is relative to the shell's working directory. Paths in `:e` are relative to the notes root.
 
@@ -97,7 +99,7 @@ Undo and recovery use private files in `$XDG_STATE_HOME/polynucleotide`, default
 
 ## Known limits
 
-- **Large documents.** A redraw builds cells for the entire document, including off-screen text. Vertical motions also compute the layout. Code highlighting scans whole files or fenced blocks. Undo stores whole snapshots. Long notes can therefore cost more memory and typing time. With the default build, a redraw of a synthetic mixed note took about 1 ms at 5 KB, 17 ms at 50 KB and 170 ms at 500 KB on one machine.
+- **Large documents.** Each redraw parses the entire note but builds cells only for visible lines, tables and lines with a cursor. Row counts of other long lines are remembered. Code highlighting scans whole files or visible fenced blocks. Undo stores whole snapshots. In the optimized build, typing a character and redrawing a synthetic mixed note took about 1 ms at 50 KB, 17 ms at 500 KB and 75 ms at 2 MB on one machine, before the terminal draws it.
 - **Markdown.** The renderer recognizes a line-oriented subset. Reference links, nested list continuations, fences inside block quotes and complex combinations of emphasis can render differently from CommonMark. Use Space then `r` to check the source.
 - **Highlighting.** The lexer works from tokens and neighboring characters. It can misclassify identifiers, interpolated strings, embedded languages and ambiguous punctuation. [Helix uses Tree-sitter grammars and queries](https://docs.helix-editor.com/guides/adding_languages.html). Matching its palette does not guarantee identical token colors.
 - **Editing.** Vertical motion through a short row can lose the original column. Pair matching counts delimiters even inside quoted strings and comments. See [Differences from Helix](#differences-from-helix) for multi-selection, repeat and search behavior.
@@ -115,6 +117,6 @@ python3 tests/terminal.py
 The Python standard-library suite drives the binary through pseudo-terminals with temporary notes and state. It uses a mock URL opener. See [features.md](features.md) for the checklist and [AGENTS.md](AGENTS.md) for design constraints.
 
 - `buffer.odin` and `editing.odin` own source edits, selections and movement. A snapshot owns its text and selections. Undo moves snapshots between stacks.
-- `markdown.odin` and `layout.odin` produce source-mapped cells, including aligned tables. `syntax.odin` classifies source bytes. `screen.odin` holds the color theme and draws the document and floating panels. `terminal.odin` runs the event loop and decodes input. `commands.odin` dispatches it. `main.odin` handles startup and settings.
+- `markdown.odin` and `layout.odin` produce source-mapped cells, including aligned tables. `document_layout` finds rows on demand. `layout` is the simple version that lays out everything, and a randomized test requires both to agree. `syntax.odin` classifies source bytes. `screen.odin` holds the color theme and draws the document and floating panels. `terminal.odin` runs the event loop and decodes input. `commands.odin` dispatches it. `main.odin` handles startup and settings.
 - `notes.odin` indexes names and resolves links. `storage.odin` and `history.odin` manage durable writes. `review.odin` handles decisions. `diff.odin` shares a line alignment between review and three-way merge.
 - The frame arena is cleared between keys. Persistent strings and snapshots use the heap. Review, picker and index each have their own arena. Avoid retaining source slices across edits or references across an arena reset.

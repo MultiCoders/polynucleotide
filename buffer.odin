@@ -97,6 +97,7 @@ App :: struct {
 	index_mem:                                    virtual.Arena,
 	notes:                                        []Note,
 	stale:                                        bool,
+	row_counts:                                   map[u64]int, // See count_rows.
 }
 
 // The event loop releases its frame allocator after each batch of keys.

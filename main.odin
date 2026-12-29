@@ -45,6 +45,7 @@ destroy_app :: proc(app: ^App) {
 	delete(app.back)
 	delete(app.forward)
 	delete(app.before_insert, heap())
+	delete(app.row_counts)
 	for value in app.registers {
 		delete(value, heap())
 	}

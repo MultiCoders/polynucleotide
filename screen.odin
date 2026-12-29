@@ -242,17 +242,18 @@ write_scrollbar :: proc(app: ^App, output: ^strings.Builder, row_count, top, hei
 document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 	buffer := current(app)
 	snapshot := buffer.snapshot
-	rows := document_rows(app, buffer)
-	row, column := cell_at(rows, snapshot.sels[0].cursor)
+	document := document_layout(app, buffer)
+	row, column := locate(&document, snapshot.sels[0].cursor)
 	height := max(1, app.height - 1)
 	buffer.top = clamp(buffer.top, max(0, row - height + 1), row)
-	buffer.top = min(buffer.top, max(0, len(rows) - height))
-	for line, y in rows[buffer.top:min(len(rows), buffer.top + height)] {
+	buffer.top = min(buffer.top, max(0, document.row_count - height))
+	for y in 0 ..< min(height, document.row_count - buffer.top) {
+		line := row_at(&document, buffer.top + y)
 		move_to(output, y, row_margin(app, line))
 		write_row(output, line, snapshot.sels, app.osc)
 	}
-	write_scrollbar(app, output, len(rows), buffer.top, height)
-	return row - buffer.top, row_margin(app, rows[row]) + column
+	write_scrollbar(app, output, document.row_count, buffer.top, height)
+	return row - buffer.top, row_margin(app, row_at(&document, row)) + column
 }
 
 review_pane :: proc(app: ^App, output: ^strings.Builder, x, y, width, height: int, right: bool) {

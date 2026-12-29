@@ -122,6 +122,31 @@ click_places_cursor :: proc(t: ^testing.T) {
 }
 
 @(test)
+wheel_keeps_column :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	buffer: Buffer
+	init_buf(&buffer, "abcdef\n\n\nabcdef\nlast")
+	app := App {
+		buffer = &buffer,
+		width  = 20,
+		height = 6,
+		watch  = -1,
+	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
+	point(&buffer, 4)
+	// Short lines in between do not matter, nor does a half-typed command.
+	keys(&app, "5", "g")
+	dispatch(&app, "wheel-down", false)
+	testing.expect_value(t, buffer.snapshot.sels[0], Sel{13, 13})
+	testing.expect(t, app.prefix == "" && app.count == 0)
+	dispatch(&app, "wheel-up", false)
+	testing.expect_value(t, buffer.snapshot.sels[0], Sel{4, 4})
+}
+
+@(test)
 decode_mouse_reports :: proc(t: ^testing.T) {
 	key, size, paste := decode_key("\x1b[<0;12;3Mx", false)
 	testing.expect(t, size == 10 && !paste)

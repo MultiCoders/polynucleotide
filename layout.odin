@@ -1,5 +1,7 @@
 package main
 
+import "core:hash/xxhash"
+import "core:mem/virtual"
 import "core:strings"
 import "core:unicode"
 import "core:unicode/utf8"
@@ -142,6 +144,58 @@ fence_syntax :: proc(source: string, start: int, remaining: []Mark, info: string
 	return highlight_code(source[start:end], language)
 }
 
+// Turn one source line into cells. The marks are those starting in this line.
+render_line :: proc(
+	source: string,
+	start: int,
+	marks: []Mark,
+	cursors: []int,
+	colors: []Syntax,
+	code_start: int, // Source offset of the first color.
+) -> Row {
+	marks := marks
+	active := [dynamic]Visible_Mark{}
+	end := line_end(source, start)
+	cells := make([dynamic]Cell, 0, end - start + 1)
+	for at := start; at < end; {
+		for len(active) > 0 && active[len(active) - 1].mark.end <= at {
+			pop(&active)
+		}
+		for len(marks) > 0 && marks[0].start <= at {
+			mark := marks[0]
+			marks = marks[1:]
+			if mark.end > at {
+				append(&active, Visible_Mark{mark, contains_cursor(cursors, mark.start, mark.end)})
+			}
+		}
+		after := next_char(source, at)
+		text := display_text(source[at:after])
+		cell := Cell {
+			start   = at,
+			end     = after,
+			text    = text,
+			divider = text == "|",
+		}
+		for visible in active {
+			decorate(&cell, visible)
+		}
+		if offset := at - code_start; offset >= 0 && offset < len(colors) {
+			cell.syntax = colors[offset]
+			if cell.syntax == .Comment {
+				cell.style += {.Italic}
+			}
+		}
+		if cell.text != "" {
+			cell.width = grapheme_width(cell.text)
+			append(&cells, cell)
+		}
+		at = cell.end
+	}
+	// Keep a place for the cursor at logical line ends, including EOF.
+	append(&cells, Cell{start = end, end = line_after(source, end), text = " ", width = 1})
+	return {start, cells[:], 0}
+}
+
 render_lines :: proc(
 	source: string,
 	cursors: []int,
@@ -156,57 +210,20 @@ render_lines :: proc(
 	} else if !raw {
 		marks = markdown(source)
 	}
-	active := [dynamic]Visible_Mark{}
 	lines := [dynamic]Row{}
 	for start := 0;; start = line_after(source, start) {
-		end := line_end(source, start)
-		clear(&active)
-		cells := make([dynamic]Cell, 0, end - start + 1)
-		for at := start; at < end; {
-			for len(active) > 0 && active[len(active) - 1].mark.end <= at {
-				pop(&active)
-			}
-			for len(marks) > 0 && marks[0].start <= at {
-				mark := marks[0]
-				marks = marks[1:]
-				if mark.kind == .Fence {
-					code_start = line_after(source, mark.start)
-					colors = fence_syntax(source, code_start, marks, mark.value)
-				}
-				if mark.end > at {
-					append(
-						&active,
-						Visible_Mark{mark, contains_cursor(cursors, mark.start, mark.end)},
-					)
-				}
-			}
-			after := next_char(source, at)
-			text := display_text(source[at:after])
-			cell := Cell {
-				start   = at,
-				end     = after,
-				text    = text,
-				divider = text == "|",
-			}
-			for visible in active {
-				decorate(&cell, visible)
-			}
-			if offset := at - code_start; offset >= 0 && offset < len(colors) {
-				cell.syntax = colors[offset]
-				if cell.syntax == .Comment {
-					cell.style += {.Italic}
-				}
-			}
-			if cell.text != "" {
-				cell.width = grapheme_width(cell.text)
-				append(&cells, cell)
-			}
-			at = cell.end
+		count := 0
+		for count < len(marks) && marks[count].start < line_after(source, start) {
+			count += 1
 		}
-		// Keep a place for the cursor at logical line ends, including EOF.
-		append(&cells, Cell{start = end, end = line_after(source, end), text = " ", width = 1})
-		append(&lines, Row{start, cells[:], 0})
-		if end == len(source) {
+		line_marks := marks[:count]
+		marks = marks[count:]
+		if count > 0 && line_marks[0].kind == .Fence {
+			code_start = line_after(source, start)
+			colors = fence_syntax(source, code_start, marks, line_marks[0].value)
+		}
+		append(&lines, render_line(source, start, line_marks, cursors, colors, code_start))
+		if line_end(source, start) == len(source) {
 			break
 		}
 	}
@@ -229,8 +246,62 @@ word_fits :: proc(cells: []Cell, columns: int) -> bool {
 	return true
 }
 
-// Rows, links and cells live in the caller's frame arena. Most displayed
-// text borrows the snapshot, which the editor keeps alive while drawing.
+wrap_line :: proc(rows: ^[dynamic]Row, line: Row, prose_width, available: int, cursors: []int) {
+	columns := max(prose_width, line.width)
+	first := 0
+	word := 0 // Index of the cell after the last space.
+	column := 0
+	start := line.start
+	cells := line.cells
+	for &cell, index in cells {
+		// A wide grapheme cannot fit in a one-column pane.
+		if cell.width > columns {
+			cell.text = "�"
+			cell.width = 1
+		}
+		if column + cell.width > columns {
+			if index == len(cells) - 1 {
+				if !contains_cursor(cursors, cell.start, cell.start + 1) {
+					cells = cells[:index]
+					break
+				}
+				// The line-end caret can sit in the right margin without
+				// inserting a blank screen row in the middle of a table.
+				if line.width > 0 && columns < available {
+					break
+				}
+			}
+			// Let the spaces between two rows hang in the margin instead of
+			// indenting the next row.
+			if cell.text == " " && index < len(cells) - 1 {
+				cell.text = ""
+				cell.width = 0
+				word = index + 1
+				continue
+			}
+			// Move a whole word down. Split it only if it is too long for
+			// any row. The caret at the line end never moves a word.
+			split := index
+			if word > first && index < len(cells) - 1 && word_fits(cells[word:], columns) {
+				split = word
+			}
+			append(rows, Row{start, cells[first:split], columns})
+			first = split
+			start = cells[split].start
+			column = column_width(cells[split:index])
+		}
+		column += cell.width
+		if cell.text == " " || cell.text == TAB {
+			word = index + 1
+		}
+	}
+	append(rows, Row{start, cells[first:], columns})
+}
+
+// Lay out a whole text. Rows, links and cells live in the caller's frame
+// arena. Most displayed text borrows the snapshot, which the editor keeps
+// alive while drawing. Documents use the lazy version below. Tests require
+// both to agree.
 layout :: proc(
 	source: string,
 	width: int,
@@ -247,55 +318,7 @@ layout :: proc(
 	}
 	rows := [dynamic]Row{}
 	for line in lines {
-		columns := max(prose_width, line.width)
-		first := 0
-		word := 0 // Index of the cell after the last space.
-		column := 0
-		start := line.start
-		cells := line.cells
-		for &cell, index in cells {
-			// A wide grapheme cannot fit in a one-column pane.
-			if cell.width > columns {
-				cell.text = "�"
-				cell.width = 1
-			}
-			if column + cell.width > columns {
-				if index == len(cells) - 1 {
-					if !contains_cursor(cursors, cell.start, cell.start + 1) {
-						cells = cells[:index]
-						break
-					}
-					// The line-end caret can sit in the right margin without
-					// inserting a blank screen row in the middle of a table.
-					if line.width > 0 && columns < available {
-						break
-					}
-				}
-				// Let the spaces between two rows hang in the margin instead of
-				// indenting the next row.
-				if cell.text == " " && index < len(cells) - 1 {
-					cell.text = ""
-					cell.width = 0
-					word = index + 1
-					continue
-				}
-				// Move a whole word down. Split it only if it is too long for
-				// any row. The caret at the line end never moves a word.
-				split := index
-				if word > first && index < len(cells) - 1 && word_fits(cells[word:], columns) {
-					split = word
-				}
-				append(&rows, Row{start, cells[first:split], columns})
-				first = split
-				start = cells[split].start
-				column = column_width(cells[split:index])
-			}
-			column += cell.width
-			if cell.text == " " || cell.text == TAB {
-				word = index + 1
-			}
-		}
-		append(&rows, Row{start, cells[first:], columns})
+		wrap_line(&rows, line, prose_width, available, cursors)
 	}
 	return rows[:]
 }
@@ -319,15 +342,252 @@ document_width :: proc(app: ^App) -> int {
 	return text_columns(app)
 }
 
-document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
-	return layout(
-		buffer.snapshot.text,
-		document_width(app),
-		positions(buffer),
-		app.raw,
-		source_language(buffer),
-		text_columns(app),
-	)
+// Everything needed to find any row of a document without building the cells
+// of every line. It lives in the frame arena and is rebuilt after each change,
+// so it cannot outlast the text, cursors or width it describes.
+Document_Layout :: struct {
+	source:                 string,
+	marks:                  []Mark,
+	cursors:                []int,
+	language:               Language,
+	prose_width, available: int,
+	lines:                  []Line,
+	row_count:              int,
+	colors:                 []Syntax, // For the fence below, or the source file.
+	colored_fence:          int,
+}
+
+Line :: struct {
+	start:                 int,
+	first_row:             int,
+	first_mark, last_mark: int, // Marks [first_mark, last_mark).
+	fence:                 int, // Latest fence mark, or NO_FENCE.
+	rows:                  []Row, // Nil until needed.
+}
+
+NO_FENCE :: -1
+
+document_layout :: proc(app: ^App, buffer: ^Buffer) -> Document_Layout {
+	document := Document_Layout {
+		source        = buffer.snapshot.text,
+		cursors       = positions(buffer),
+		language      = source_language(buffer),
+		prose_width   = document_width(app),
+		available     = text_columns(app),
+		colored_fence = NO_FENCE,
+	}
+	if document.language == .Unknown && !app.raw {
+		document.marks = markdown(document.source)
+	}
+	split_lines(&document)
+	if document.language == .Unknown && !app.raw {
+		align_document_tables(&document)
+	}
+	count_rows(app, &document)
+	return document
+}
+
+split_lines :: proc(document: ^Document_Layout) {
+	source, marks := document.source, document.marks
+	lines := make([dynamic]Line, 0, strings.count(source, "\n") + 1)
+	mark, fence := 0, NO_FENCE
+	for start := 0; true; start = line_after(source, start) {
+		after := line_after(source, start)
+		first_mark := mark
+		for mark < len(marks) && marks[mark].start < after {
+			mark += 1
+		}
+		if mark > first_mark && marks[first_mark].kind == .Fence {
+			fence = first_mark
+		}
+		append(
+			&lines,
+			Line{start = start, first_mark = first_mark, last_mark = mark, fence = fence},
+		)
+		if line_end(source, start) == len(source) {
+			break
+		}
+	}
+	document.lines = lines[:]
+}
+
+line_source :: proc(document: ^Document_Layout, index: int) -> string {
+	start := document.lines[index].start
+	return document.source[start:line_end(document.source, start)]
+}
+
+line_marks :: proc(document: ^Document_Layout, line: Line) -> []Mark {
+	return document.marks[line.first_mark:line.last_mark]
+}
+
+// Colors never affect widths, so only lines on screen need them.
+render_document_line :: proc(document: ^Document_Layout, index: int, colored := true) -> Row {
+	source, line := document.source, document.lines[index]
+	colors: []Syntax
+	code_start := 0
+	if colored && document.language != .Unknown {
+		if document.colors == nil {
+			document.colors = highlight_code(source, document.language)
+		}
+		colors = document.colors
+	} else if colored && line.fence != NO_FENCE {
+		fence := document.marks[line.fence]
+		code_start = line_after(source, fence.start)
+		if document.colored_fence != line.fence {
+			following := document.marks[line.fence + 1:]
+			document.colors = fence_syntax(source, code_start, following, fence.value)
+			document.colored_fence = line.fence
+		}
+		colors = document.colors
+	}
+	marks := line_marks(document, line)
+	return render_line(source, line.start, marks, document.cursors, colors, code_start)
+}
+
+wrap_document_line :: proc(document: ^Document_Layout, line: Row) -> []Row {
+	rows := [dynamic]Row{}
+	wrap_line(&rows, line, document.prose_width, document.available, document.cursors)
+	return rows[:]
+}
+
+// A table is one block, because any of its lines can widen a column.
+align_document_tables :: proc(document: ^Document_Layout) {
+	lines := document.lines
+	for rule := 1; rule < len(lines); rule += 1 {
+		// Skip nearly all lines without rendering them.
+		text := line_source(document, rule)
+		if strings.index_byte(text, '|') < 0 || strings.index_byte(text, '-') < 0 {
+			continue
+		}
+		rendered_rule := render_document_line(document, rule)
+		if !table_rule(rendered_rule) {
+			continue
+		}
+		header := render_document_line(document, rule - 1)
+		columns := len(table_dividers(header))
+		if columns == 0 || len(table_dividers(rendered_rule)) != columns {
+			continue
+		}
+		table := [dynamic]Row{}
+		append(&table, header, rendered_rule)
+		end := rule + 1
+		for end < len(lines) && strings.index_byte(line_source(document, end), '|') >= 0 {
+			line := render_document_line(document, end)
+			if len(table_dividers(line)) != columns {
+				break
+			}
+			append(&table, line)
+			end += 1
+		}
+		align_table(table[:], document.available)
+		for line, index in table {
+			lines[rule - 1 + index].rows = wrap_document_line(document, line)
+		}
+		rule = end - 1
+	}
+}
+
+// Every scroll position depends on the height of the lines before it. Lines
+// too short to wrap need no work. For the rest, app.row_counts remembers the
+// result by content. An entry therefore stays correct whatever is edited, and
+// a changed line simply has no entry yet.
+count_rows :: proc(app: ^App, document: ^Document_Layout) {
+	if app.row_counts == nil {
+		app.row_counts = make(map[u64]int, heap())
+	} else if len(app.row_counts) > max(MAX_ROW_COUNTS, 2 * len(document.lines)) {
+		clear(&app.row_counts)
+	}
+	scratch: virtual.Arena
+	defer virtual.arena_destroy(&scratch)
+	cursors := document.cursors
+	total := 0
+	for &line, index in document.lines {
+		line.first_row = total
+		after := len(document.source) + 1
+		if index + 1 < len(document.lines) {
+			after = document.lines[index + 1].start
+		}
+		has_cursor := false
+		for len(cursors) > 0 && cursors[0] < after {
+			has_cursor = true
+			cursors = cursors[1:]
+		}
+		text := line_source(document, index)
+		if line.rows != nil || has_cursor {
+			// A cursor can reveal syntax or need a row for its caret.
+			total += len(line_rows(document, index))
+		} else if fits_one_row(text, document.prose_width) {
+			total += 1
+		} else {
+			marks := line_marks(document, line)
+			key := row_count_key(text, marks, document.prose_width)
+			count, known := app.row_counts[key]
+			if !known {
+				context.allocator = virtual.arena_allocator(&scratch)
+				rendered := render_document_line(document, index, false)
+				count = len(wrap_document_line(document, rendered))
+				virtual.arena_free_all(&scratch)
+				app.row_counts[key] = count
+			}
+			total += count
+		}
+	}
+	document.row_count = total
+}
+
+MAX_ROW_COUNTS :: 1 << 16
+
+// A byte never takes more than one column, except for a tab.
+fits_one_row :: proc(text: string, width: int) -> bool {
+	return len(text) <= width && len(text) + strings.count(text, "\t") * (len(TAB) - 1) <= width
+}
+
+// Outside tables, a line's marks follow from its own text, unless the line is
+// literal: raw source, a source file, or part of a fenced block.
+row_count_key :: proc(text: string, marks: []Mark, width: int) -> u64 {
+	literal := len(marks) == 0 || marks[0].kind == .Fence
+	if !literal && marks[0].kind == .Code {
+		literal = marks[0].content_start == marks[0].start
+	}
+	seed := u64(width) << 1 | u64(literal)
+	return xxhash.XXH64(transmute([]u8)text, seed)
+}
+
+line_rows :: proc(document: ^Document_Layout, index: int) -> []Row {
+	line := &document.lines[index]
+	if line.rows == nil {
+		line.rows = wrap_document_line(document, render_document_line(document, index))
+	}
+	return line.rows
+}
+
+row_at :: proc(document: ^Document_Layout, row: int) -> Row {
+	first, last := 0, len(document.lines) - 1
+	for first < last {
+		middle := (first + last + 1) / 2
+		if document.lines[middle].first_row <= row {
+			first = middle
+		} else {
+			last = middle - 1
+		}
+	}
+	return line_rows(document, first)[row - document.lines[first].first_row]
+}
+
+// The row and column showing a source offset.
+locate :: proc(document: ^Document_Layout, offset: int) -> (row, column: int) {
+	first, last := 0, len(document.lines) - 1
+	for first < last {
+		middle := (first + last + 1) / 2
+		if document.lines[middle].start <= offset {
+			first = middle
+		} else {
+			last = middle - 1
+		}
+	}
+	row, column = cell_at(line_rows(document, first), offset)
+	row += document.lines[first].first_row
+	return
 }
 
 // Only structural pipes delimit cells. Escapes, links and code spans have
@@ -373,64 +633,68 @@ align_tables :: proc(lines: []Row, columns: int) {
 		if !table_rule(lines[rule]) {
 			continue
 		}
-		header := rule - 1
-		pipes := table_dividers(lines[header])
-		if len(pipes) == 0 || len(table_dividers(lines[rule])) != len(pipes) {
+		pipes := len(table_dividers(lines[rule - 1]))
+		if pipes == 0 {
 			continue
 		}
-		// Measure the rendered contents first. On a narrow terminal, omit
-		// all extra padding so ordinary grapheme wrapping remains usable.
-		widths := make([]int, len(pipes) + 1)
-		end := header
-		for end < len(lines) {
-			line := lines[end]
-			dividers := table_dividers(line)
-			if len(dividers) != len(pipes) {
-				break
-			}
-			first := 0
-			for index, col in dividers {
-				widths[col] = max(widths[col], column_width(line.cells[first:index]))
-				first = index + 1
-			}
-			last := len(pipes)
-			widths[last] = max(widths[last], column_width(line.cells[first:len(line.cells) - 1]))
+		end := rule - 1
+		for end < len(lines) && len(table_dividers(lines[end])) == pipes {
 			end += 1
 		}
+		if end <= rule {
+			continue // The rule has a different number of columns.
+		}
+		align_table(lines[rule - 1:end], columns)
 		rule = end - 1
-		total := len(pipes)
-		for width in widths {
-			total += width
+	}
+}
+
+// Align lines with equal numbers of dividers. Measure the rendered contents
+// first. On a narrow terminal, omit all extra padding so ordinary grapheme
+// wrapping remains usable.
+align_table :: proc(lines: []Row, columns: int) {
+	widths := make([]int, len(table_dividers(lines[0])) + 1)
+	for line in lines {
+		first := 0
+		for index, col in table_dividers(line) {
+			widths[col] = max(widths[col], column_width(line.cells[first:index]))
+			first = index + 1
 		}
-		// Treat each table as one block. Even if the padded columns cannot
-		// fit, use the whole terminal before wrapping unpadded source.
-		for &line in lines[header:end] {
-			line.width = min(total, columns)
-		}
-		if total > columns {
-			continue
-		}
-		for line in lines[header:end] {
-			first := 0
-			for index, col in table_dividers(line) {
-				gap := widths[col] - column_width(line.cells[first:index])
-				if gap > 0 {
-					padding := strings.repeat(" ", gap)
-					// Extend the previous glyph's hit area without inventing
-					// source offsets that could be copied or deleted.
-					if index > first {
-						previous := &line.cells[index - 1]
-						previous.text = strings.concatenate([]string{previous.text, padding})
-						previous.width += gap
-					} else {
-						divider := &line.cells[index]
-						divider.text = strings.concatenate([]string{padding, "|"})
-						divider.width += gap
-					}
+		last := len(widths) - 1
+		widths[last] = max(widths[last], column_width(line.cells[first:len(line.cells) - 1]))
+	}
+	total := len(widths) - 1
+	for width in widths {
+		total += width
+	}
+	// Treat each table as one block. Even if the padded columns cannot
+	// fit, use the whole terminal before wrapping unpadded source.
+	for &line in lines {
+		line.width = min(total, columns)
+	}
+	if total > columns {
+		return
+	}
+	for line in lines {
+		first := 0
+		for index, col in table_dividers(line) {
+			gap := widths[col] - column_width(line.cells[first:index])
+			if gap > 0 {
+				padding := strings.repeat(" ", gap)
+				// Extend the previous glyph's hit area without inventing
+				// source offsets that could be copied or deleted.
+				if index > first {
+					previous := &line.cells[index - 1]
+					previous.text = strings.concatenate([]string{previous.text, padding})
+					previous.width += gap
+				} else {
+					divider := &line.cells[index]
+					divider.text = strings.concatenate([]string{padding, "|"})
+					divider.width += gap
 				}
-				line.cells[index].style += {.Dim}
-				first = index + 1
 			}
+			line.cells[index].style += {.Dim}
+			first = index + 1
 		}
 	}
 }

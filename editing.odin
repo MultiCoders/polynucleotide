@@ -45,9 +45,9 @@ offset_at :: proc(row: Row, column: int) -> int {
 	return offset
 }
 
-vertical :: proc(rows: []Row, cursor, delta: int) -> int {
-	y, x := cell_at(rows, cursor)
-	return offset_at(rows[clamp(y + delta, 0, len(rows) - 1)], x)
+vertical :: proc(document: ^Document_Layout, cursor, delta: int) -> int {
+	row, column := locate(document, cursor)
+	return offset_at(row_at(document, clamp(row + delta, 0, document.row_count - 1)), column)
 }
 
 // Resolve the click against the rows on screen before moving the cursor,
@@ -60,11 +60,16 @@ click :: proc(app: ^App, screen_row, screen_column: int) {
 		return // The scrollbar only shows the position.
 	}
 	buffer := current(app)
-	rows := document_rows(app, buffer)
-	row := rows[clamp(buffer.top + screen_row, 0, len(rows) - 1)]
+	document := document_layout(app, buffer)
+	row := row_at(&document, clamp(buffer.top + screen_row, 0, document.row_count - 1))
 	cursor := offset_at(row, screen_column - row_margin(app, row))
 	anchor := app.mode == .Select ? buffer.snapshot.sels[0].anchor : cursor
 	select_all(buffer, []Sel{{anchor, cursor}})
+	drop_pending_keys(app)
+}
+
+// The mouse abandons a half-typed command such as 3 or g.
+drop_pending_keys :: proc(app: ^App) {
 	put(&app.prefix, "")
 	app.count = 0
 	app.repeats_line_selection = false
@@ -274,10 +279,10 @@ select_lines :: proc(app: ^App, count: int, repeated: bool) {
 motion :: proc(app: ^App, key: string, count: int, argument := "") {
 	buffer := current(app)
 	source := buffer.snapshot.text
-	rows: []Row
+	document: Document_Layout
 	switch key {
 	case "up", "down", "C", "pageup", "pagedown":
-		rows = document_rows(app, buffer)
+		document = document_layout(app, buffer)
 	}
 	result := [dynamic]Sel{}
 	for selection in buffer.snapshot.sels {
@@ -319,8 +324,8 @@ motion :: proc(app: ^App, key: string, count: int, argument := "") {
 			}
 		case "C":
 			append(&result, selection)
-			anchor = vertical(rows, selection.anchor, count)
-			cursor = vertical(rows, cursor, count)
+			anchor = vertical(&document, selection.anchor, count)
+			cursor = vertical(&document, cursor, count)
 		case:
 			switch key {
 			case "left", "right":
@@ -336,7 +341,7 @@ motion :: proc(app: ^App, key: string, count: int, argument := "") {
 				if strings.has_prefix(key, "page") {
 					delta *= max(1, app.height - 2)
 				}
-				cursor = vertical(rows, cursor, delta)
+				cursor = vertical(&document, cursor, delta)
 			case "home", "gh":
 				cursor = line_start(source, cursor)
 			case "end", "gl":

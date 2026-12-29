@@ -236,8 +236,15 @@ dispatch :: proc(app: ^App, key: string, paste: bool) {
 	}
 	if !paste {
 		if key == "wheel-up" || key == "wheel-down" {
+			direction := key == "wheel-up" ? "up" : "down"
+			if app.panel == .Edit || app.panel == .Manual {
+				say(app, "")
+				drop_pending_keys(app)
+				motion(app, direction, WHEEL_LINES)
+				return
+			}
 			for _ in 0 ..< WHEEL_LINES {
-				dispatch(app, key == "wheel-up" ? "up" : "down", false)
+				dispatch(app, direction, false)
 			}
 			return
 		}

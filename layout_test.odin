@@ -1,5 +1,7 @@
 package main
 
+import "core:math/rand"
+import "core:mem/virtual"
 import "core:strings"
 import "core:testing"
 import "core:unicode"
@@ -165,5 +167,152 @@ wrap_whole_words :: proc(t: ^testing.T) {
 			}
 		}
 		testing.expect_value(t, at, len(source))
+	}
+}
+
+// The straightforward layout of the whole document, for comparison.
+document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
+	return layout(
+		buffer.snapshot.text,
+		document_width(app),
+		positions(buffer),
+		app.raw,
+		source_language(buffer),
+		text_columns(app),
+	)
+}
+
+// Compare every row, cell, color and cursor position with the full layout.
+same_layout :: proc(app: ^App) -> bool {
+	buffer := app.buffer
+	expected := document_rows(app, buffer)
+	document := document_layout(app, buffer)
+	if document.row_count != len(expected) {
+		return false
+	}
+	// Look rows up in random order, as each lookup may reuse earlier work.
+	order := make([]int, len(expected))
+	for &index, i in order {
+		index = i
+	}
+	rand.shuffle(order)
+	for index in order {
+		row := row_at(&document, index)
+		if row.start != expected[index].start ||
+		   row.width != expected[index].width ||
+		   len(row.cells) != len(expected[index].cells) {
+			return false
+		}
+		for cell, i in row.cells {
+			if cell != expected[index].cells[i] {
+				return false
+			}
+		}
+	}
+	for offset in 0 ..= len(buffer.snapshot.text) {
+		row, column := locate(&document, offset)
+		expected_row, expected_column := cell_at(expected, offset)
+		if row != expected_row || column != expected_column {
+			return false
+		}
+	}
+	return true
+}
+
+// Pieces chosen to interact: fences recolor and reveal later lines, tables
+// share widths between lines and long lines wrap.
+@(private = "file", rodata)
+FRAGMENTS := [?]string {
+	"\n",
+	"\n",
+	"\r\n",
+	"\n```\n",
+	"\n```python\nreturn 42 # note\n",
+	"\n~~~\n",
+	"\n|a|b|\n|-|-|\n|long cell|界|\n",
+	"\n|-|-|\n",
+	"\n---|---\n",
+	"|",
+	"|x",
+	"-",
+	"\\|",
+	"`a|b`",
+	"\t",
+	"  ",
+	" some ordinary words that are long enough to wrap ",
+	"abcdefghijklmnopqrstuvwxyz",
+	"**bold text**",
+	"*",
+	"[label](https://example.org/path)",
+	"[[Note|name]]",
+	"\n- [ ] task ",
+	"\n> quote ",
+	"\n## Heading ",
+	"\n12. ",
+	"界界",
+	"e\u0301",
+	"👩‍💻",
+	"❤️",
+	"\u0007",
+	"/* ",
+	"\"",
+}
+
+@(test)
+lazy_layout_matches_full_layout :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	moves := []string{"up", "down", "left", "right", "pageup", "pagedown", "home", "end", "w", "C"}
+	for path in ([]string{"note.md", "code.py"}) {
+		for _ in 0 ..< 60 {
+			app: App
+			init_app(&app, "/notes")
+			defer destroy_app(&app)
+			buffer := new(Buffer, heap())
+			append(&app.buffers, buffer)
+			app.buffer = buffer
+			init_buf(buffer, "")
+			buffer.disk.path = keep(path)
+			app.width, app.height = 30, 8
+			for step in 0 ..< 60 {
+				length := len(buffer.snapshot.text)
+				switch rand.int_max(12) {
+				case 0 ..= 4:
+					point(buffer, rand.int_max(length + 1))
+					modify(&app, "insert", rand.choice(FRAGMENTS[:]))
+				case 5:
+					start := boundary(buffer.snapshot.text, rand.int_max(length + 1))
+					end := boundary(buffer.snapshot.text, min(length, start + rand.int_max(12)))
+					select_all(buffer, []Sel{{start, end}})
+					modify(&app, "replace", "")
+				case 6:
+					undo(buffer, rand.int_max(2) == 0)
+				case 7:
+					app.width = 1 + rand.int_max(60)
+				case 8:
+					app.raw = !app.raw
+				case 9:
+					app.writing_width = rand.choice_enum(Writing_Width)
+				case:
+					motion(&app, rand.choice(moves), 1 + rand.int_max(3))
+				}
+				if !same_layout(&app) {
+					testing.expectf(
+						t,
+						false,
+						"layouts differ at step %d, width %d, raw %v, cursors %v: %q",
+						step,
+						app.width,
+						app.raw,
+						positions(buffer),
+						buffer.snapshot.text,
+					)
+					return
+				}
+				virtual.arena_free_all(&arena)
+				free_all(context.temp_allocator)
+			}
+		}
 	}
 }
