@@ -55,3 +55,22 @@ cursor_follows_unchanged_line :: proc(t: ^testing.T) {
 	rows = diff_lines("a\nbc", "bc")
 	testing.expect_value(t, translated_cursor(rows, 3), 1)
 }
+
+@(test)
+merge_keeps_final_line_separate :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	// One side drops the final newline while the other appends a line.
+	parts := merge_text("A\n", "A", "A\nB\n")
+	testing.expect_value(t, len(parts), 1)
+	testing.expect_value(t, parts[0], Part{"A", "A\nB\n", true})
+	parts = merge_text("A\r\n", "A\r\nB\r\n", "A")
+	testing.expect_value(t, len(parts), 1)
+	testing.expect_value(t, parts[0], Part{"A\r\nB\r\n", "A", true})
+	// Replacing the last line and appending after it stay independent.
+	parts = merge_text("A\n", "X\n", "A\nB\n")
+	testing.expect_value(t, len(parts), 2)
+	for part in parts {
+		testing.expect(t, !part.conflict)
+	}
+	testing.expect_value(t, cat(parts[0].mine, parts[1].mine), "X\nB\n")
+}

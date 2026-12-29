@@ -45,6 +45,8 @@ Buffer :: struct {
 	conflict, paused, recovering: bool,
 	journal, failed:              bool,
 	edited, journal_started:      time.Tick,
+	journal_failed:               time.Tick,
+	journal_retry:                time.Duration, // Zero unless waiting for a busy directory.
 }
 
 Review :: struct {
@@ -83,6 +85,7 @@ App :: struct {
 	register_index:                               u8,
 	registers:                                    [256]string,
 	quit, grouped, osc, ready:                    bool,
+	repeats_line_selection:                       bool, // The previous command was x.
 	watch:                                        linux.Fd,
 	review:                                       Review,
 	review_mem, picker_mem:                       virtual.Arena,

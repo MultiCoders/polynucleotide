@@ -157,3 +157,35 @@ review_rename_and_redirect :: proc(t: ^testing.T) {
 	testing.expect_value(t, read_disk(path).text, "local")
 	testing.expect_value(t, read_disk(moved).text, "local")
 }
+
+@(test)
+accept_only_manual_text :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	base := storage_test_directory(t)
+	defer os.remove_all(base)
+	app: App
+	test_editor(t, &app, base)
+	defer destroy_app(&app)
+	path := cat(app.root, "/note.md")
+	write_note(t, path, "one\n")
+	testing.expect(t, open_note(&app, path))
+	keys(&app, "i", "L", "esc")
+	write_note(t, path, "Done\n")
+	begin_review(&app)
+	dispatch(&app, "m", false)
+	testing.expect_value(t, app.panel, Panel.Resolve)
+	dispatch(&app, "ctrl-s", false)
+	testing.expect_value(t, app.panel, Panel.Resolve)
+	testing.expect_value(t, app.review.parts[0], Part{"Lone\n", "Done\n", true})
+	// Clearing the text on purpose is still a valid manual resolution.
+	for key in ([]string{"e", "%", "d", "ctrl-s"}) {
+		dispatch(&app, key, false)
+	}
+	testing.expect_value(t, app.panel, Panel.Preview)
+	testing.expect_value(t, app.review.preview, "")
+	dispatch(&app, "enter", false)
+	testing.expect_value(t, app.buffer.snapshot.text, "")
+	testing.expect_value(t, read_disk(path).text, "Done\n")
+}

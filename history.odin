@@ -24,6 +24,7 @@ History_Record :: struct {
 HISTORY_LIMIT :: 16 * 1024 * 1024
 HISTORY_STEPS :: 100
 CHECKSUM_BYTES :: 32
+HISTORY_BUSY :: "state directory busy"
 
 // Inspect the nearest existing ancestor before creating a state directory.
 // Resolving it catches XDG_STATE_HOME redirected into the notes by a symlink.
@@ -167,7 +168,7 @@ store_history :: proc(
 	}
 	defer linux.close(dir)
 	if linux.flock(dir, {.EX, .NB}) != nil {
-		return "state directory busy"
+		return HISTORY_BUSY
 	}
 	if !may_replace_history(path, destination, checksum^) {
 		return "previous recovery data changed or unreadable, kept intact"

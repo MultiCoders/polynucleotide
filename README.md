@@ -73,7 +73,7 @@ The [upstream keymap](https://docs.helix-editor.com/keymap.html) is a reference.
 ## Finding notes
 
 - Space `f`, Space `b` and Space `/` open files, buffers and directory regex search. Type to filter, move with arrows, Enter to choose, Escape to cancel. Use `:e path/to/note.md` to open or create a note.
-- Immediate subdirectories are categories. `:categories` lists them, including empty ones. `:category NAME` adds a relative symlink in an existing category. Space `c` shows all names of the current note. Remove a category alias with your file manager. The target stays intact.
+- Immediate subdirectories are categories. `:categories` lists them, including empty ones. Choosing one shows only the notes inside it. `:category NAME` adds a relative symlink in an existing category. Space `c` shows all names of the current note. Remove a category alias with your file manager. The target stays intact.
 - Enter follows Markdown links and wiki links such as `[[Book]]`, `[[Book#Chapter]]`, `[[Book|Read]]` and `[[Shelf/Book]]`. Resolution starts in the real note's directory. Ambiguous names open a picker. Space `l` lists backlinks. Ctrl+O goes back and Ctrl+I (Tab) goes forward.
 - The index skips hidden entries and directory symlinks. Broken links are marked. Outside targets and external URLs require confirmation. Up/Down scroll a long destination.
 
@@ -84,11 +84,11 @@ The [upstream keymap](https://docs.helix-editor.com/keymap.html) is a reference.
 When disk contents change, `:review` compares the buffer and disk. Arrows and Page Up/Down move both panes. Changed lines show ↵ for CRLF, ↲ for LF, ∎ for an unterminated line and · for an absent line.
 
 - `d` takes disk as one undoable edit. `k` keeps your text. Escape defers the decision and pauses autosave.
-- `m` merges against the last synchronized version. For each conflict use `m` for mine, `d` for disk, `b` for both or `e` to edit. Ctrl+S accepts a manual resolution and Ctrl+C cancels it. Enter accepts the preview. If disk changes at acceptance, the draft goes into register `m` and the comparison refreshes.
+- `m` merges against the last synchronized version. Appending lines on one side and removing the final newline on the other is a conflict. For each conflict use `m` for mine, `d` for disk, `b` for both or `e` to edit. Ctrl+S accepts a manual resolution and Ctrl+C cancels it. Enter accepts the preview. If disk changes at acceptance, the draft goes into register `m` and the comparison refreshes.
 - Keeping local text or accepting a merge requires an explicit save. For a missing note, `r` allows recreation at the next explicit save. For a redirected alias, `o` reviews the original path and `n` opens the new target.
 - Each save rechecks bytes and file identity, then atomically renames a sibling temporary file. The directory lock coordinates Polynucleotide writers. Another program ignoring the lock can still race the final check and rename. Replacing an inode preserves mode and ownership but does not copy ACLs or extended attributes.
 
-Undo and recovery use private files in `$XDG_STATE_HOME/polynucleotide`, defaulting to `~/.local/state/polynucleotide`. Keep that directory outside the notes root. State is bounded to 100 undo/redo snapshots and a 16 MiB record per resolved path. The current text and base take priority. If they exceed the budget or another session owns newer unsaved recovery data, the editor reports a recovery error. Saving the note remains available. The journal flushes after 300 ms of inactivity or roughly every two seconds of continuous typing. A crash can lose edits since the last journal update. Reopening offers unsaved text for review and ignores stale clean history.
+Undo and recovery use private files in `$XDG_STATE_HOME/polynucleotide`, defaulting to `~/.local/state/polynucleotide`. Keep that directory outside the notes root. State is bounded to 100 undo/redo snapshots and a 16 MiB record per resolved path. The current text and base take priority. If they exceed the budget or another session owns newer unsaved recovery data, the editor reports a recovery error. Saving the note remains available. The journal flushes after 300 ms of inactivity or roughly every two seconds of continuous typing. If another session briefly holds the state directory, the journal retries within two seconds. A crash can lose edits since the last journal update. Reopening offers unsaved text for review and ignores stale clean history.
 
 ## Known limits
 

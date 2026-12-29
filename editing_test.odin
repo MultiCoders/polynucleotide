@@ -161,3 +161,54 @@ editable_boundaries :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+@(test)
+repeated_word_motion :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	buffer: Buffer
+	init_buf(&buffer, "a.b c")
+	app := App {
+		buffer = &buffer,
+		watch  = -1,
+	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
+	// A selected one-character word looks the same as a plain cursor, so each
+	// step must look at the text to see that the next word starts right away.
+	for expected in ([]Sel{{1, 1}, {2, 3}, {4, 4}, {4, 4}}) {
+		keys(&app, "w")
+		testing.expect_value(t, buffer.snapshot.sels[0], expected)
+	}
+	keys(&app, "g", "g", "v", "w", "w")
+	testing.expect_value(t, buffer.snapshot.sels[0], Sel{0, 3})
+}
+
+@(test)
+repeated_line_selection :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	for source in ([]string{"\nsecond\nthird\n", "\r\nsecond\r\nthird\r\n"}) {
+		first := line_after(source, 0)
+		second := line_after(source, first)
+		buffer: Buffer
+		init_buf(&buffer, source)
+		app := App {
+			buffer = &buffer,
+			watch  = -1,
+		}
+		defer free_buffer(&buffer)
+		defer destroy_app(&app)
+		keys(&app, "x", "y")
+		testing.expect_value(t, app.registers[0], source[:first])
+		// The yank ended the sequence, so x starts again on the blank line.
+		keys(&app, "x", "y")
+		testing.expect_value(t, app.registers[0], source[:first])
+		keys(&app, "x", "x", "y")
+		testing.expect_value(t, app.registers[0], source[:second])
+		keys(&app, "g", "g", "2", "x", "y")
+		testing.expect_value(t, app.registers[0], source[:second])
+		keys(&app, "g", "g", "x", "2", "x", "y")
+		testing.expect_value(t, app.registers[0], source)
+		keys(&app, "g", "g", "v", "x", "x", "d")
+		testing.expect_value(t, buffer.snapshot.text, source[second:])
+	}
+}

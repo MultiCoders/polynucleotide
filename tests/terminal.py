@@ -237,6 +237,39 @@ class Editor(unittest.TestCase):
         self.finish("u:wq\r")
         self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
 
+    def test_discard_undo_keeps_saved_history(self):
+        self.send("iX\x1b:w\r")
+        self.wait_for("Saved")
+        self.send("u")
+        self.wait_for("modified")
+        self.finish(":q!\r")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
+        self.start()
+        self.wait_for("Normal")
+        self.finish("u:wq\r")
+        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
+    def test_journal_retries_after_lock(self):
+        self.wait_for("Normal")
+        directory = self.state / "polynucleotide"
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with DirectoryLock(directory):
+            self.send("iX\x1b")
+            self.wait_for("state directory busy")
+            time.sleep(0.6)
+            self.assertFalse(list(directory.glob("*.undo")))
+        deadline = time.monotonic() + 2.6
+        while not list(directory.glob("*.undo")):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        self.process.kill()
+        self.process.wait()
+        termios.tcsetattr(self.slave, termios.TCSANOW, self.original)
+        self.start()
+        self.wait_for("Recovered")
+        self.wait_for("Xfirst")
+        self.finish("k:q!\r")
+
     def test_paste_resize_and_discard(self):
         self.wait_for("Normal")
         self.resize(5, 6)

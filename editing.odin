@@ -213,7 +213,9 @@ find_character :: proc(
 	}
 }
 
-line_selection :: proc(source: string, selection: Sel, count: int, extend: bool) -> Sel {
+// A selected blank line is a single newline, the same as a plain cursor on
+// it. Only a repeated x can tell that the line is already selected.
+line_selection :: proc(source: string, selection: Sel, count: int, extend, repeated: bool) -> Sel {
 	anchor := selection.anchor
 	cursor := selection.cursor
 	start := line_start(source, cursor)
@@ -223,7 +225,7 @@ line_selection :: proc(source: string, selection: Sel, count: int, extend: bool)
 	after := line_after(source, cursor)
 	selected :=
 		selection.anchor <= start &&
-		selection.anchor != cursor &&
+		(repeated || selection.anchor != cursor) &&
 		cursor == prev_char(source, after)
 	extra := selected ? count : count - 1
 	for _ in 0 ..< extra {
@@ -233,6 +235,15 @@ line_selection :: proc(source: string, selection: Sel, count: int, extend: bool)
 		after = line_after(source, after)
 	}
 	return {anchor, max(start, prev_char(source, after))}
+}
+
+select_lines :: proc(app: ^App, count: int, repeated: bool) {
+	buffer := current(app)
+	extend := app.mode == .Select
+	for &selection in buffer.snapshot.sels {
+		selection = line_selection(buffer.snapshot.text, selection, count, extend, repeated)
+	}
+	select_all(buffer, buffer.snapshot.sels)
 }
 
 motion :: proc(app: ^App, key: string, count: int, argument := "") {
@@ -248,9 +259,6 @@ motion :: proc(app: ^App, key: string, count: int, argument := "") {
 		cursor := selection.cursor
 		anchor := app.mode == .Select ? selection.anchor : cursor
 		switch key {
-		case "x":
-			append(&result, line_selection(source, selection, count, app.mode == .Select))
-			continue
 		case "f", "F", "t", "T":
 			found: bool
 			cursor, found = find_character(source, cursor, key, argument, count)
@@ -259,10 +267,19 @@ motion :: proc(app: ^App, key: string, count: int, argument := "") {
 				continue
 			}
 		case "w", "e", "b":
-			if key == "w" && selection.anchor < cursor {
-				cursor = next_char(source, cursor)
-				if app.mode != .Select {
-					anchor = cursor
+			if key == "w" {
+				next := next_char(source, cursor)
+				if next == len(source) {
+					append(&result, selection)
+					continue
+				}
+				// The next word starts right after the cursor. Step onto it,
+				// or a one-character word would select itself forever.
+				if word(source, cursor, "w") == next {
+					cursor = next
+					if app.mode != .Select {
+						anchor = cursor
+					}
 				}
 			}
 			for _ in 0 ..< count {
@@ -577,6 +594,8 @@ prefixed_key :: proc(app: ^App, key: string, count: int) {
 
 edit_key :: proc(app: ^App, key: string, paste := false) {
 	buffer := current(app)
+	repeats_lines := app.repeats_line_selection
+	app.repeats_line_selection = false
 	if paste {
 		if app.mode == .Insert {
 			type_text(app, key)
@@ -600,6 +619,7 @@ edit_key :: proc(app: ^App, key: string, paste := false) {
 	}
 	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' && app.prefix == "" {
 		app.count = min(10000, app.count * 10 + int(key[0] - '0'))
+		app.repeats_line_selection = repeats_lines
 		return
 	}
 	count := max(app.count, 1)
@@ -622,10 +642,12 @@ edit_key :: proc(app: ^App, key: string, paste := false) {
 	     "w",
 	     "e",
 	     "b",
-	     "x",
 	     "C",
 	     "G":
 		motion(app, key, count)
+	case "x":
+		select_lines(app, count, repeats_lines)
+		app.repeats_line_selection = true
 	case "v":
 		app.mode = app.mode == .Select ? .Normal : .Select
 	case "i", "a", "I", "A", "c":

@@ -5,6 +5,8 @@ import "core:path/filepath"
 import "core:strings"
 import "core:time"
 
+RECOVERY_ERROR :: "Recovery error: "
+
 persist :: proc(app: ^App, buffer: ^Buffer) {
 	if !buffer.journal {
 		return
@@ -24,10 +26,26 @@ persist :: proc(app: ^App, buffer: ^Buffer) {
 		app.state_home,
 		app.root,
 	)
-	buffer.journal = false
+	already_failed := buffer.recovery_failed
 	buffer.recovery_failed = failure != ""
-	if failure != "" {
-		say(app, cat("Recovery error: ", failure))
+	// Another editor holds the lock only briefly. Keep the edits pending and
+	// back off. Other failures wait for the next edit.
+	buffer.journal = failure == HISTORY_BUSY
+	if buffer.journal {
+		buffer.journal_failed = time.tick_now()
+		buffer.journal_retry = clamp(
+			2 * buffer.journal_retry,
+			250 * time.Millisecond,
+			2 * time.Second,
+		)
+	} else {
+		buffer.journal_retry = 0
+	}
+	// The status line keeps showing a recovery error between retries.
+	if failure != "" && !(buffer.journal && already_failed) {
+		say(app, cat(RECOVERY_ERROR, failure))
+	} else if failure == "" && strings.has_prefix(app.message, RECOVERY_ERROR) {
+		say(app, "")
 	}
 }
 
@@ -147,6 +165,7 @@ idle :: proc(app: ^App) -> (updated: bool) {
 		elapsed := time.tick_since(buffer.edited)
 		// Even continuous typing should leave a recent crash snapshot.
 		if buffer.journal &&
+		   time.tick_since(buffer.journal_failed) >= buffer.journal_retry &&
 		   (elapsed >= 300 * time.Millisecond ||
 				   time.tick_since(buffer.journal_started) >= 2 * time.Second) {
 			persist(app, buffer)
@@ -296,8 +315,6 @@ resolve :: proc(app: ^App, key: string) {
 		init_buf(&app.scratch, part.mine)
 		app.panel = .Manual
 		return
-	case "ctrl-s":
-		part.mine = strings.clone(app.scratch.snapshot.text)
 	case:
 		return
 	}
@@ -314,7 +331,10 @@ manual_key :: proc(app: ^App, key: string, paste: bool) {
 	put(&app.prefix, "")
 	app.count = 0
 	if key == "ctrl-s" {
-		resolve(app, key)
+		context.allocator = virtual.arena_allocator(&app.review_mem)
+		app.review.parts[app.review.index].mine = strings.clone(app.scratch.snapshot.text)
+		app.review.index += 1
+		next_conflict(app)
 	} else {
 		app.panel = .Resolve
 	}

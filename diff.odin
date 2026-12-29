@@ -129,8 +129,20 @@ apply_changes :: proc(base: []string, start, after: int, edits: []Change) -> str
 	return strings.to_string(builder)
 }
 
+// Only the last line of a revision can lack a terminator.
+drops_final_newline :: proc(change: Change) -> bool {
+	count := len(change.replacement)
+	return count > 0 && !strings.has_suffix(change.replacement[count - 1], "\n")
+}
+
+change_competes :: proc(change: Change, start, after: int, unterminated: bool) -> bool {
+	return change.start == start || change.start < after || (unterminated && change.start == after)
+}
+
 // Sweep the base in order. Adjacent replacements are independent. Two
 // insertions at the same gap compete, even though neither consumes a line.
+// Lines appended by one side also compete with a final line left unterminated
+// by the other. Concatenating those parts would fuse two lines.
 merge_text :: proc(original, mine, disk: string) -> []Part {
 	base := source_lines(original)
 	local := changes(base, source_lines(mine))
@@ -150,18 +162,22 @@ merge_text :: proc(original, mine, disk: string) -> []Part {
 		}
 		after := start
 		local_count, disk_count := 0, 0
+		unterminated := false
 		for {
+			next: Change
 			if local_count < len(local) &&
-			   (local[local_count].start == start || local[local_count].start < after) {
-				after = max(after, local[local_count].after)
+			   change_competes(local[local_count], start, after, unterminated) {
+				next = local[local_count]
 				local_count += 1
 			} else if disk_count < len(incoming) &&
-			   (incoming[disk_count].start == start || incoming[disk_count].start < after) {
-				after = max(after, incoming[disk_count].after)
+			   change_competes(incoming[disk_count], start, after, unterminated) {
+				next = incoming[disk_count]
 				disk_count += 1
 			} else {
 				break
 			}
+			after = max(after, next.after)
+			unterminated |= drops_final_newline(next)
 		}
 		left := apply_changes(base, start, after, local[:local_count])
 		right := apply_changes(base, start, after, incoming[:disk_count])

@@ -154,3 +154,27 @@ guard_external_targets :: proc(t: ^testing.T) {
 	dispatch(&app, "y", false)
 	testing.expect_value(t, app.buffer.snapshot.text, "private")
 }
+
+@(test)
+browse_exact_category :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	base := storage_test_directory(t)
+	defer os.remove_all(base)
+	app: App
+	test_editor(t, &app, base)
+	defer destroy_app(&app)
+	first := cat(make_category(t, &app, "Art"), "/Artnote.md")
+	write_note(t, first, "x")
+	write_note(t, cat(make_category(t, &app, "FineArt"), "/FineArtnote.md"), "x")
+	testing.expect(t, open_note(&app, first))
+	command(&app, "categories")
+	dispatch(&app, "enter", false)
+	testing.expect_value(t, app.panel, Panel.Picker)
+	testing.expect_value(t, len(filtered_choices(&app)), 1)
+	testing.expect_value(t, app.choices[0].label, "Art/Artnote.md")
+	// Typing narrows the category and cannot bring in other directories.
+	dispatch(&app, "Fine", true)
+	testing.expect_value(t, len(filtered_choices(&app)), 0)
+}

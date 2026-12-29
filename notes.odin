@@ -290,9 +290,10 @@ note_source :: proc(app: ^App, note: Note) -> string {
 	return read_disk(note.path).text
 }
 
-picker :: proc(app: ^App, key: string, pattern := "") {
+picker :: proc(app: ^App, key: string, pattern := "", category := "") {
 	choices := [dynamic]Choice{}
-	title := "Files"
+	title := category == "" ? "Files" : cat(category, "/")
+	category_path := cat(strings.trim_right(app.root, "/"), "/", category, "/")
 	if key == "categories" {
 		title = "Browse categories"
 		entries, err := os.read_all_directory_by_path(app.root, context.allocator)
@@ -329,6 +330,9 @@ picker :: proc(app: ^App, key: string, pattern := "") {
 			}
 			switch key {
 			case "f":
+				if category != "" && !strings.has_prefix(note.alias, category_path) {
+					continue
+				}
 				append(&choices, Choice{label, note.alias, "", -1, nil})
 			case "c":
 				title = "Categories"
@@ -403,12 +407,8 @@ choose :: proc(app: ^App) {
 	choice := options[app.choice]
 	app.panel = .Edit
 	if app.prompt == "Browse categories" {
-		category := cat(choice.label, "/")
-		picker(app, "f")
-		if app.panel == .Picker {
-			put(&app.query, category)
-			app.query_cursor = len(app.query)
-		}
+		// Opening the next picker releases the current choices.
+		picker(app, "f", category = strings.clone(choice.label))
 	} else if choice.buffer != nil {
 		remember(app)
 		app.buffer = choice.buffer
