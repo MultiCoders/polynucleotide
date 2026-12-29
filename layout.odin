@@ -269,7 +269,7 @@ layout :: proc(
 document_width :: proc(app: ^App) -> int {
 	if app.writing_width == .Centered ||
 	   (app.writing_width == .Insert_Only && app.mode == .Insert) {
-		return max(1, app.width * 2 / 5)
+		return max(1, app.width * app.width_percent / 100)
 	}
 	return max(1, app.width)
 }

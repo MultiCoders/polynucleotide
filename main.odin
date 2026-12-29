@@ -7,7 +7,8 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sys/linux"
 
-init_app :: proc(app: ^App, root: string) {
+init_app :: proc(app: ^App, root: string, settings := DEFAULT_SETTINGS) {
+	app.settings = settings
 	app.root = root
 	app.stale = true
 	app.watch = -1
@@ -72,11 +73,13 @@ run_editor :: proc(args: []string) -> string {
 	defer virtual.arena_destroy(&startup)
 	context.allocator = virtual.arena_allocator(&startup)
 	file, root: string
-	centered := false
+	settings, warning := load_settings()
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "--center":
-			centered = true
+			settings.writing_width = .Centered
+		case "--full-width":
+			settings.writing_width = .Full
 		case "--root":
 			i += 1
 			if i >= len(args) {
@@ -85,7 +88,7 @@ run_editor :: proc(args: []string) -> string {
 			root = args[i]
 		case "-h", "--help":
 			fmt.println(
-				"polynucleotide [--center] [--root DIRECTORY] [NOTE.md]   ·   :help for keys",
+				"polynucleotide [--center | --full-width] [--root DIRECTORY] [NOTE.md]   ·   :help for keys",
 			)
 			return ""
 		case:
@@ -106,10 +109,7 @@ run_editor :: proc(args: []string) -> string {
 		return "Cannot open notes root"
 	}
 	app: App
-	init_app(&app, directory)
-	if centered {
-		app.writing_width = .Centered
-	}
+	init_app(&app, directory, settings)
 	defer destroy_app(&app)
 	if fd, failure := linux.inotify_init1({.CLOEXEC, .NONBLOCK}); failure == nil {
 		app.watch = fd
@@ -125,6 +125,9 @@ run_editor :: proc(args: []string) -> string {
 	}
 	if !open_note(&app, file) && app.panel != .Confirm {
 		return keep(app.message)
+	}
+	if warning != "" && app.panel == .Edit && app.message == "" {
+		say(&app, cat("Ignored settings.toml · ", warning))
 	}
 	failure := terminal(&app)
 	for buffer in app.buffers {

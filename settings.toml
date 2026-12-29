@@ -1,0 +1,5 @@
+# Polynucleotide reads this file at startup from ~/.config/polynucleotide/.
+center = "on"       # "on", "off", or "insert" for Insert mode only
+width_percent = 40  # Centered prose width, from 1 to 100
+raw = false         # true shows Markdown source
+autosave_ms = 0     # 0 disables autosave, otherwise 100 to 86400000 milliseconds

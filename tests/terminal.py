@@ -27,6 +27,7 @@ class Editor(unittest.TestCase):
         self.root = Path(tmp.name) / "notes"
         self.root.mkdir()
         self.state = Path(tmp.name) / "state"
+        self.config = Path(tmp.name) / "config"
         self.note = self.root / "note.md"
         self.note.write_bytes(b"first  \r\nlast")
         self.master, self.slave = pty.openpty()
@@ -40,7 +41,8 @@ class Editor(unittest.TestCase):
         self.process = subprocess.Popen(
             [EDITOR, *options, self.note], stdin=self.slave, stdout=self.slave,
             stderr=self.slave, cwd=self.root,
-            env=dict(os.environ, XDG_STATE_HOME=str(self.state), TERM="xterm-kitty", **environment),
+            env={**os.environ, "XDG_STATE_HOME": str(self.state), "XDG_CONFIG_HOME": str(self.config),
+                 "TERM": "xterm-kitty", **environment},
         )
         self.addCleanup(self.cleanup_process, self.process)
         self.output = b""
@@ -101,9 +103,10 @@ class Editor(unittest.TestCase):
         self.finish()
 
     def test_centered_insert(self):
+        self.wait_for(ESC + b"[1;31H")
         self.wait_for("Normal")
         self.send(" z")
-        self.wait_for(ESC + b"[1;31H")
+        self.wait_for(ESC + b"[1;1H")
         self.send(":center insert\r")
         self.wait_for(ESC + b"[1;1H")
         self.send("i")
@@ -114,6 +117,45 @@ class Editor(unittest.TestCase):
         self.wait_for(ESC + b"[1;1H" + ESC + b"[2 q")
         self.finish()
         self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
+    def test_launch_settings(self):
+        self.finish()
+        settings = self.config / "polynucleotide" / "settings.toml"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('center = "off"\nwidth_percent = 60\nraw = true\n')
+        self.start()
+        self.wait_for(ESC + b"[1;1H")
+        self.wait_for("raw")
+        self.finish()
+        self.start("--center")
+        self.wait_for(ESC + b"[1;21H")
+        self.finish()
+        settings.write_text('center = "on"\nwidth_percent = 75\n')
+        self.start("--full-width")
+        self.wait_for(ESC + b"[1;1H")
+        self.finish()
+        settings.write_text('autosave_ms = 120\nwidth_percent = 101\n')
+        self.start()
+        self.wait_for(ESC + b"[1;31H")
+        self.wait_for("Ignored settings.toml")
+        self.wait_for("line 2")
+        self.finish()
+        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
+    def test_launch_autosave(self):
+        self.finish()
+        home = self.root.parent / "home"
+        settings = home / ".config" / "polynucleotide" / "settings.toml"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('autosave_ms = 150\ncenter = "insert"\nwidth_percent = 50\n')
+        self.start(HOME=str(home), XDG_CONFIG_HOME="")
+        self.wait_for(ESC + b"[1;1H")
+        self.send("iX")
+        self.wait_for(ESC + b"[1;26H")
+        self.send(ESC)
+        self.wait_for("Saved")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
+        self.finish()
 
     def test_table_uses_centered_margins(self):
         self.finish()
@@ -325,7 +367,7 @@ class Editor(unittest.TestCase):
         self.addCleanup(os.close, display)
         process = subprocess.Popen(
             [EDITOR, self.note], stdin=self.slave, stdout=display, stderr=self.slave,
-            env=dict(os.environ, XDG_STATE_HOME=str(self.state)),
+            env=dict(os.environ, XDG_STATE_HOME=str(self.state), XDG_CONFIG_HOME=str(self.config)),
         )
         self.addCleanup(self.cleanup_process, process)
         self.assertTrue(select.select([output], [], [], 3)[0])

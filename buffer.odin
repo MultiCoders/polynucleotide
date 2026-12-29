@@ -67,7 +67,7 @@ Writing_Width :: enum {
 }
 
 App :: struct {
-	writing_width:                                Writing_Width,
+	using settings:                               Settings,
 	query_cursor, confirm_top:                    int,
 	state_home:                                   string,
 	root:                                         string,
@@ -82,8 +82,7 @@ App :: struct {
 	before_insert:                                []Sel,
 	register_index:                               u8,
 	registers:                                    [256]string,
-	raw, quit, grouped, osc, ready:               bool,
-	autosave:                                     time.Duration,
+	quit, grouped, osc, ready:                    bool,
 	watch:                                        linux.Fd,
 	review:                                       Review,
 	review_mem, picker_mem:                       virtual.Arena,

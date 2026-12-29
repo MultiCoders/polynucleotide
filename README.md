@@ -9,11 +9,24 @@ odin build .
 
 With a file alone, its containing directory becomes the root. With a directory alone, the editor opens its `index.md`. With no arguments it uses the working directory. A missing note stays in memory until you explicitly save it. A command-line file path is relative to the shell's working directory. Paths in `:e` are relative to the notes root.
 
+## Startup settings
+
+The editor starts centered at 40% width. To customize it, copy [settings.toml](settings.toml) to `~/.config/polynucleotide/settings.toml` or, if `XDG_CONFIG_HOME` is set to an absolute path, `$XDG_CONFIG_HOME/polynucleotide/settings.toml`. Settings apply to new sessions, including launches from a file manager. The editor only reads this user file. Configuration files in a notes directory cannot enable autosave.
+
+| Key | Default | Accepted values |
+| --- | --- | --- |
+| `center` | `"on"` | `"on"`, `"off"` or `"insert"` |
+| `width_percent` | `40` | Integer from 1 to 100 for the centered column |
+| `raw` | `false` | `true` shows Markdown source, `false` renders Markdown |
+| `autosave_ms` | `0` | `0` disables autosave, otherwise 100 to 86400000 milliseconds |
+
+Use the flat TOML subset shown in the example, with one setting per line, plain decimal integers and optional `#` comments. Missing keys retain their defaults. An invalid, duplicate or unknown setting causes the entire file to be ignored. Command-line flags take precedence. Commands within the editor affect the current session only.
+
 ## Display
 
 Press Space in Normal mode to see the key legend over the document. Space then `b` opens a searchable buffer picker. Wide windows also show the selected buffer's current text, including unsaved edits. Escape closes either overlay.
 
-Space then `z` toggles a centered writing column. The text stays left-aligned and wraps at 40% of the terminal width. The status line, pickers and review panes keep their usual size. The setting is shared by open buffers for this session.
+Space then `z` toggles a centered writing column. The text stays left-aligned and wraps at the configured percentage of the terminal width. The status line, pickers and review panes keep their usual size. The setting is shared by open buffers for this session.
 
 Small Markdown tables start at the prose margin. Wider tables expand into both margins and stay centered as a block. If an aligned table exceeds the entire terminal, the editor drops the extra padding and wraps at the terminal edges. In raw view, table source wraps like prose.
 
@@ -22,7 +35,7 @@ Small Markdown tables start at the prose margin. Wider tables expand into both m
 | `:center` | Toggle centered writing |
 | `:center on` or startup flag `--center` | Center in every editing mode |
 | `:center insert` | Center on `i` or any other entry to Insert mode, restore full width on Escape |
-| `:center off` | Use the full terminal width |
+| `:center off` or startup flag `--full-width` | Use the full terminal width |
 
 The built-in truecolor palette matches Helix's `everforest_dark` with the document background left to the terminal. The editor uses your terminal font and preserves transparency. Changes to Helix's configuration do not update Polynucleotide.
 
@@ -66,7 +79,7 @@ The [upstream keymap](https://docs.helix-editor.com/keymap.html) is a reference.
 
 ## Saving and review
 
-`:w` saves one buffer, `:wa` saves all changed buffers and stops on a conflict or failure. `:wq` saves the current buffer before quitting. `:q` checks all buffers. `:q!` explicitly discards unsaved work in all buffers. Autosave starts disabled. `:autosave 1500` sets a session-wide idle interval in milliseconds for existing notes. `:autosave off` disables it.
+`:w` saves one buffer, `:wa` saves all changed buffers and stops on a conflict or failure. `:wq` saves the current buffer before quitting. `:q` checks all buffers. `:q!` explicitly discards unsaved work in all buffers. Autosave defaults to disabled. `:autosave 1500` sets a session-wide idle interval in milliseconds for existing notes. `:autosave off` disables it.
 
 When disk contents change, `:review` compares the buffer and disk. Arrows and Page Up/Down move both panes. Changed lines show ↵ for CRLF, ↲ for LF, ∎ for an unterminated line and · for an absent line.
 

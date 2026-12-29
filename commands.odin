@@ -104,7 +104,7 @@ command :: proc(app: ^App, input: string) {
 		if argument == "off" {
 			app.autosave = 0
 			say(app, "Autosave off")
-		} else if ms, ok := strconv.parse_int(argument, 10); ok && ms >= 100 && ms <= 86_400_000 {
+		} else if ms, ok := strconv.parse_int(argument, 10); ok && valid_autosave_ms(ms) {
 			app.autosave = time.Duration(ms) * time.Millisecond
 			say(app, cat("Autosave after ", argument, " ms"))
 		} else {

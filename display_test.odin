@@ -14,13 +14,14 @@ centered_motions :: proc(t: ^testing.T) {
 	init_buf(&buffer, source)
 	defer free_buffer(&buffer)
 	app := App {
-		watch  = -1,
-		buffer = &buffer,
-		width  = 15,
-		height = 8,
+		watch    = -1,
+		buffer   = &buffer,
+		width    = 15,
+		settings = DEFAULT_SETTINGS,
+		height   = 8,
 	}
 	defer destroy_app(&app)
-	keys(&app, " ", "z")
+	command(&app, "center on")
 	testing.expect_value(t, document_width(&app), 6)
 	frame := screen(&app)
 	testing.expect(t, strings.contains(frame, "\x1b[1;5H"))
@@ -119,11 +120,11 @@ centered_tables :: proc(t: ^testing.T) {
 	init_buf(&buffer, source)
 	defer free_buffer(&buffer)
 	app := App {
-		buffer        = &buffer,
-		watch         = -1,
-		width         = 50,
-		height        = 12,
-		writing_width = .Centered,
+		buffer   = &buffer,
+		watch    = -1,
+		width    = 50,
+		height   = 12,
+		settings = DEFAULT_SETTINGS,
 	}
 	defer destroy_app(&app)
 	rows := document_rows(&app, &buffer)

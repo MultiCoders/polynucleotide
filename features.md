@@ -31,7 +31,8 @@ Check a box only after implementing and testing it. These items describe the tar
 - [x] Multiple selections, regex search, select and split, add or remove a selection, undo as one transaction.
 - [x] File picker, buffer picker, directory search, jump history and command prompt. Show contextual key hints only when useful. Track missing Helix commands against the upstream keymap before claiming parity.
 - [x] Boxed key hints and searchable pickers over the current document. Preview unsaved buffers when space allows. Keep the terminal font and background with a compact Everforest status line.
-- [x] Center a left-aligned writing column at 40% of the terminal width. Support a session toggle, startup flag and insert-only option. Match wrapping and movement after a resize.
+- [x] Start with a centered, left-aligned writing column at 40% of the terminal width. Support a session toggle, startup flag and insert-only option. Match wrapping and movement after a resize.
+- [x] Read user startup settings for centering, column width, raw view and autosave. Let command-line flags override width mode. Ignore invalid configuration as a whole.
 
 ## Markdown presentation
 
