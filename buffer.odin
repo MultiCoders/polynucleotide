@@ -7,6 +7,17 @@ import "core:strings"
 import "core:sys/linux"
 import "core:time"
 
+// Both endpoints are inclusive byte offsets at grapheme boundaries.
+// len(text) represents the empty position at EOF.
+Sel :: struct {
+	anchor, cursor: int,
+}
+
+Snap :: struct {
+	text: string,
+	sels: []Sel,
+}
+
 Mode :: enum {
 	Normal,
 	Select,
@@ -22,15 +33,18 @@ Panel :: enum {
 	Preview,
 	Manual,
 }
+
 Buffer :: struct {
-	alias:                                         string,
-	disk:                                          Disk,
-	snapshot:                                      Snap,
-	past, future:                                  [dynamic]Snap,
-	top:                                           int,
-	conflict, paused, journal, failed, recovering: bool,
-	edited:                                        time.Tick,
+	alias:                        string,
+	disk:                         Disk,
+	snapshot:                     Snap,
+	past, future:                 [dynamic]Snap,
+	top:                          int,
+	conflict, paused, recovering: bool,
+	journal, failed:              bool,
+	edited:                       time.Tick,
 }
+
 Review :: struct {
 	incoming:           Disk,
 	lines:              []Diff_Line,
@@ -38,67 +52,89 @@ Review :: struct {
 	index, top, offset: int,
 	preview:            string,
 }
+
 Jump :: struct {
 	buffer:   ^Buffer,
 	position: int,
 }
+
 App :: struct {
-	root:                                                                     string,
-	buffer:                                                                   ^Buffer,
-	buffers:                                                                  [dynamic]^Buffer,
-	back, forward:                                                            [dynamic]Jump,
-	mode:                                                                     Mode,
-	panel:                                                                    Panel,
-	width, height, count:                                                     int,
-	prefix, prompt, query, message, search, last_action, last_insert, typing: string,
-	register_index:                                                           u8,
-	registers:                                                                [256]string,
-	raw, quit, grouped, osc, ready:                                           bool,
-	autosave:                                                                 time.Duration,
-	watch:                                                                    linux.Fd,
-	review:                                                                   Review,
-	review_mem, picker_mem:                                                   virtual.Arena,
-	choices:                                                                  []Choice,
-	choice:                                                                   int,
-	confirm, destination, heading:                                            string,
-	scratch:                                                                  Buffer,
-	index_mem:                                                                virtual.Arena,
-	notes:                                                                    []Note,
-	stale:                                                                    bool,
+	root:                                         string,
+	buffer:                                       ^Buffer,
+	buffers:                                      [dynamic]^Buffer,
+	back, forward:                                [dynamic]Jump,
+	mode:                                         Mode,
+	panel:                                        Panel,
+	width, height, count:                         int,
+	prefix, prompt, query, message, search:       string,
+	last_action, last_insert, typing:             string,
+	before_insert:                                []Sel,
+	register_index:                               u8,
+	registers:                                    [256]string,
+	raw, quit, grouped, osc, ready:               bool,
+	autosave:                                     time.Duration,
+	watch:                                        linux.Fd,
+	review:                                       Review,
+	review_mem, picker_mem:                       virtual.Arena,
+	choices:                                      []Choice,
+	choice:                                       int,
+	confirm, destination, heading, approved_path: string,
+	scratch:                                      Buffer,
+	index_mem:                                    virtual.Arena,
+	notes:                                        []Note,
+	stale:                                        bool,
 }
 
 // The event loop releases its frame allocator after each batch of keys.
 // Snapshots and other values that survive a frame have explicit ownership.
 heap :: runtime.heap_allocator
-keep :: proc(text: string) -> string {return strings.clone(text, heap())}
+keep :: proc(text: string) -> string {
+	return strings.clone(text, heap())
+}
+
 put :: proc(destination: ^string, text: string) {
 	v := keep(text)
 	delete(destination^, heap())
 	destination^ = v
 }
-say :: proc(app: ^App, text: string) {put(&app.message, text)}
+
+say :: proc(app: ^App, text: string) {
+	put(&app.message, text)
+}
+
 current :: proc(app: ^App) -> ^Buffer {
-	if app.panel == .Manual {return &app.scratch}
+	if app.panel == .Manual {
+		return &app.scratch
+	}
 	return app.buffer
 }
-dirty :: proc(buffer: ^Buffer) -> bool {return(
-		buffer.snapshot.text != buffer.disk.text ||
-		!buffer.disk.exists \
-	)}
-clone_snap :: proc(snapshot: Snap) -> Snap {return {
-		keep(snapshot.text),
-		slice.clone(snapshot.sels, heap()),
-	}}
-free_snap :: proc(snapshot: Snap) {delete(snapshot.text, heap()); delete(snapshot.sels, heap())}
+
+dirty :: proc(buffer: ^Buffer) -> bool {
+	return buffer.snapshot.text != buffer.disk.text || !buffer.disk.exists
+}
+
+clone_snap :: proc(snapshot: Snap) -> Snap {
+	return {keep(snapshot.text), slice.clone(snapshot.sels, heap())}
+}
+
+free_snap :: proc(snapshot: Snap) {
+	delete(snapshot.text, heap())
+	delete(snapshot.sels, heap())
+}
+
 clear_stack :: proc(stack: ^[dynamic]Snap) {
-	for snapshot in stack^ {free_snap(snapshot)}
+	for snapshot in stack^ {
+		free_snap(snapshot)
+	}
 	clear(stack)
 }
+
 init_buf :: proc(buffer: ^Buffer, text: string) {
 	buffer.snapshot = clone_snap(Snap{text, []Sel{{0, 0}}})
 	buffer.past = make([dynamic]Snap, heap())
 	buffer.future = make([dynamic]Snap, heap())
 }
+
 set_disk :: proc(buffer: ^Buffer, disk: Disk) {
 	put(&buffer.disk.path, disk.path)
 	put(&buffer.disk.text, disk.text)
@@ -106,15 +142,21 @@ set_disk :: proc(buffer: ^Buffer, disk: Disk) {
 	buffer.conflict = false
 	buffer.recovering = false
 }
+
 touch :: proc(buffer: ^Buffer) {
 	buffer.edited = time.tick_now()
 	buffer.journal = true
 	buffer.failed = false
 }
+
 checkpoint :: proc(app: ^App) {
 	buffer := current(app)
 	if app.mode != .Insert || !app.grouped {
-		append(&buffer.past, clone_snap(buffer.snapshot))
+		previous := buffer.snapshot
+		if app.mode == .Insert && len(app.before_insert) > 0 {
+			previous.sels = app.before_insert
+		}
+		append(&buffer.past, clone_snap(previous))
 		if len(buffer.past) > 100 {
 			free_snap(buffer.past[0])
 			ordered_remove(&buffer.past, 0)
@@ -124,30 +166,48 @@ checkpoint :: proc(app: ^App) {
 	}
 	touch(buffer)
 }
+
 undo :: proc(buffer: ^Buffer, redo: bool) {
 	from, to := &buffer.past, &buffer.future
-	if redo {from, to = to, from}
-	if len(from^) == 0 {return}
+	if redo {
+		from, to = to, from
+	}
+	if len(from^) == 0 {
+		return
+	}
 	append(to, buffer.snapshot)
 	buffer.snapshot = pop(from)
 	touch(buffer)
 }
-selection_start :: proc(selection: Sel) -> int {return min(selection.anchor, selection.cursor)}
-selection_end :: proc(selection: Sel) -> int {return max(selection.anchor, selection.cursor)}
+
+selection_start :: proc(selection: Sel) -> int {
+	return min(selection.anchor, selection.cursor)
+}
+
+selection_end :: proc(selection: Sel) -> int {
+	return max(selection.anchor, selection.cursor)
+}
 // Clamp to the start of a grapheme, including a two-byte CRLF.
 boundary :: proc(source: string, cursor: int) -> int {
 	at := clamp(cursor, 0, len(source))
-	if at == len(source) {return at}
+	if at == len(source) {
+		return at
+	}
 	start := strings.last_index_byte(source[:at], '\n') + 1
 	for start < at {
 		next_offset := next_char(source, start)
-		if next_offset > at {break}
+		if next_offset > at {
+			break
+		}
 		start = next_offset
 	}
 	return start
 }
+
 select_all :: proc(buffer: ^Buffer, items: []Sel) {
-	if len(items) == 0 {return}
+	if len(items) == 0 {
+		return
+	}
 	sorted := slice.clone(items)
 	slice.sort_by(
 		sorted,
@@ -161,16 +221,21 @@ select_all :: proc(buffer: ^Buffer, items: []Sel) {
 				selection_start(sorted[unique_count - 1]),
 				max(selection_end(sorted[unique_count - 1]), selection_end(selection)),
 			}
-		} else {sorted[unique_count] = selection; unique_count += 1}
+		} else {
+			sorted[unique_count] = selection
+			unique_count += 1
+		}
 	}
 	fresh := slice.clone(sorted[:unique_count], heap())
 	delete(buffer.snapshot.sels, heap())
 	buffer.snapshot.sels = fresh
 }
+
 point :: proc(buffer: ^Buffer, cursor: int) {
 	q := boundary(buffer.snapshot.text, cursor)
 	select_all(buffer, []Sel{{q, q}})
 }
+
 replace_doc :: proc(app: ^App, text: string) {
 	buffer := current(app)
 	checkpoint(app)
@@ -179,22 +244,26 @@ replace_doc :: proc(app: ^App, text: string) {
 	point(buffer, cursor)
 }
 Edit :: struct {
-	start, end: int,
-	value:      string,
+	start, end_exclusive: int,
+	value:                string,
 }
 // Apply a batch against the same source, then translate each caret once.
 apply_edits :: proc(app: ^App, edits: []Edit) {
-	if len(edits) == 0 {return}
+	if len(edits) == 0 {
+		return
+	}
 	buffer := current(app)
 	source := buffer.snapshot.text
 	output := strings.builder_make()
 	points := [dynamic]Sel{}
 	position := 0
 	for edit in edits {
-		if edit.start < position {continue}
+		if edit.start < position {
+			continue
+		}
 		strings.write_string(&output, source[position:edit.start])
 		strings.write_string(&output, edit.value)
-		position = edit.end
+		position = edit.end_exclusive
 		caret := strings.builder_len(output)
 		append(&points, Sel{caret, caret})
 	}
@@ -206,11 +275,14 @@ apply_edits :: proc(app: ^App, edits: []Edit) {
 	}
 	for &selection in points {
 		cursor := boundary(result, selection.cursor)
-		if cursor < selection.cursor && app.mode == .Insert {cursor = next_char(result, cursor)}
+		if cursor < selection.cursor && app.mode == .Insert {
+			cursor = next_char(result, cursor)
+		}
 		selection = {cursor, cursor}
 	}
 	select_all(buffer, points[:])
 }
+
 modify :: proc(app: ^App, operation, value: string) {
 	buffer := current(app)
 	source := buffer.snapshot.text
@@ -233,70 +305,105 @@ modify :: proc(app: ^App, operation, value: string) {
 	}
 	apply_edits(app, edits[:])
 }
-line_start :: proc(source: string, cursor: int) -> int {return(
-		strings.last_index_byte(source[:cursor], '\n') +
-		1 \
-	)}
+
+line_start :: proc(source: string, cursor: int) -> int {
+	return strings.last_index_byte(source[:cursor], '\n') + 1
+}
+
 line_after :: proc(source: string, cursor: int) -> int {
 	i := strings.index_byte(source[cursor:], '\n')
 	return i < 0 ? len(source) : cursor + i + 1
 }
+
 line_end :: proc(source: string, cursor: int) -> int {
 	i := strings.index_byte(source[cursor:], '\n')
-	if i < 0 {return len(source)}
+	if i < 0 {
+		return len(source)
+	}
 	return cursor + i - (i > 0 && source[cursor + i - 1] == '\r' ? 1 : 0)
 }
+
 newline :: proc(source: string) -> string {
 	i := strings.index_byte(source, '\n')
 	return i > 0 && source[i - 1] == '\r' ? "\r\n" : "\n"
 }
-cat :: proc(pieces: ..string) -> string {return strings.concatenate(pieces)}
+
+cat :: proc(pieces: ..string) -> string {
+	return strings.concatenate(pieces)
+}
+// Merge adjacent selected lines before moving a block. This avoids
+// overlapping edits when several cursors touch the same or adjacent lines.
+Line_Block :: struct {
+	start, after: int,
+}
+
+line_blocks :: proc(snapshot: Snap) -> []Line_Block {
+	blocks := [dynamic]Line_Block{}
+	for selection in snapshot.sels {
+		start := line_start(snapshot.text, selection_start(selection))
+		after := line_after(snapshot.text, selection_end(selection))
+		if len(blocks) > 0 && start <= blocks[len(blocks) - 1].after {
+			blocks[len(blocks) - 1].after = after
+		} else {
+			append(&blocks, Line_Block{start, after})
+		}
+	}
+	return blocks[:]
+}
+
 line_edit :: proc(app: ^App, operation: string) {
 	buffer := current(app)
 	source := buffer.snapshot.text
 	edits := [dynamic]Edit{}
-	last := -1
-	for selection in buffer.snapshot.sels {
-		start, end :=
-			line_start(source, selection_start(selection)),
-			line_after(source, selection_end(selection))
+	moved := [dynamic]Sel{}
+	for block in line_blocks(buffer.snapshot) {
 		if operation == ">" || operation == "<" {
-			for line_offset := start;
-			    line_offset < end || line_offset == start;
-			    line_offset = line_after(source, line_offset) {
-				if line_offset <= last {continue}
-				last = line_offset
-				if operation == ">" {append(&edits, Edit{line_offset, line_offset, "    "})} else {
-					indent_end := line_offset
-					if indent_end < len(source) &&
-					   source[indent_end] ==
-						   '\t' {indent_end += 1} else {for indent_end < min(line_offset + 4, len(source)) && source[indent_end] == ' ' {indent_end += 1}}
-					append(&edits, Edit{line_offset, indent_end, ""})
+			offset := block.start
+			for {
+				if operation == ">" {
+					append(&edits, Edit{offset, offset, "    "})
+				} else {
+					end := offset
+					if end < len(source) && source[end] == '\t' {
+						end += 1
+					} else {
+						for end < min(offset + 4, len(source)) && source[end] == ' ' {
+							end += 1
+						}
+					}
+					append(&edits, Edit{offset, end, ""})
+				}
+				offset = line_after(source, offset)
+				if offset >= block.after {
+					break
 				}
 			}
-		} else {
-			block_start, middle, block_end := start, end, line_after(source, end)
-			if operation == "alt-up" {
-				if start == 0 {continue}
-				block_start, middle, block_end = line_start(source, start - 1), start, end
-			} else if end == len(source) {continue}
-			split := prev_char(source, middle)
-			first, second := source[block_start:split], source[middle:block_end]
-			ending := source[split:middle]
-			value := cat(second, ending, first)
-			if strings.has_suffix(second, "\n") {
-				value = cat(second, source[block_start:middle])
-			}
-			append(&edits, Edit{block_start, block_end, value})
-			if len(buffer.snapshot.sels) == 1 {
-				apply_edits(app, edits[:])
-				point(
-					buffer,
-					operation == "alt-up" ? block_start : block_start + len(value) - len(source[start:end]),
-				)
-				return
-			}
+			continue
 		}
+
+		start, middle, after := block.start, block.after, line_after(source, block.after)
+		if operation == "alt-up" {
+			if block.start == 0 {
+				append(&moved, Sel{0, 0})
+				continue
+			}
+			start, middle, after = line_start(source, block.start - 1), block.start, block.after
+		} else if middle == len(source) {
+			append(&moved, Sel{start, start})
+			continue
+		}
+		// Keep the terminating newline (or its absence) at the end of the document.
+		split := prev_char(source, middle)
+		first, second := source[start:split], source[middle:after]
+		separator := source[split:middle]
+		if strings.has_suffix(second, "\n") {
+			second = source[middle:prev_char(source, after)]
+		}
+		ending := source[middle + len(second):after]
+		append(&edits, Edit{start, after, cat(second, separator, first, ending)})
+		position := operation == "alt-up" ? start : start + len(second) + len(separator)
+		append(&moved, Sel{position, position})
 	}
 	apply_edits(app, edits[:])
+	select_all(buffer, moved[:])
 }
