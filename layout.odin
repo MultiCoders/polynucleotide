@@ -264,14 +264,23 @@ layout :: proc(
 	return rows[:]
 }
 
+// The last column belongs to the scrollbar, unless it is the only column.
+has_scrollbar :: proc(app: ^App) -> bool {
+	return app.width > 1
+}
+
+text_columns :: proc(app: ^App) -> int {
+	return has_scrollbar(app) ? app.width - 1 : 1
+}
+
 // Motions and drawing must agree on wrap points. Center the viewport,
 // leaving text left-aligned and selection offsets in the original document.
 document_width :: proc(app: ^App) -> int {
 	if app.writing_width == .Centered ||
 	   (app.writing_width == .Insert_Only && app.mode == .Insert) {
-		return max(1, app.width * app.width_percent / 100)
+		return clamp(app.width * app.width_percent / 100, 1, text_columns(app))
 	}
-	return max(1, app.width)
+	return text_columns(app)
 }
 
 document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
@@ -281,7 +290,7 @@ document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
 		positions(buffer),
 		app.raw,
 		source_language(buffer),
-		app.width,
+		text_columns(app),
 	)
 }
 

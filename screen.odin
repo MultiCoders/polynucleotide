@@ -18,6 +18,7 @@ PURPLE :: "\x1b[38;2;214;153;182m"
 GREY1 :: "\x1b[38;2;133;146;137m"
 GREY2 :: "\x1b[38;2;157;169;160m"
 BG0 :: "\x1b[38;2;45;53;59m"
+SCROLL_TRACK :: "\x1b[38;2;71;82;88m"
 
 BG_POPUP :: "\x1b[48;2;61;72;77m"
 BG_STATUS :: "\x1b[48;2;71;82;88m"
@@ -213,6 +214,31 @@ row_margin :: proc(app: ^App, row: Row) -> int {
 	return (app.width - row.width) / 2
 }
 
+// The thumb covers the visible share of all wrapped rows. It touches the
+// bottom only when the last row is on screen.
+scroll_thumb :: proc(row_count, top, height: int) -> (start, size: int) {
+	if row_count <= height {
+		return 0, height
+	}
+	size = max(1, height * height / row_count)
+	start = top * (height - size) / (row_count - height)
+	return
+}
+
+write_scrollbar :: proc(app: ^App, output: ^strings.Builder, row_count, top, height: int) {
+	if !has_scrollbar(app) {
+		return
+	}
+	start, size := scroll_thumb(row_count, top, height)
+	for y in 0 ..< height {
+		move_to(output, y, app.width - 1)
+		on_thumb := start <= y && y < start + size
+		strings.write_string(output, on_thumb ? GREY1 : SCROLL_TRACK)
+		strings.write_string(output, "▐")
+	}
+	strings.write_string(output, RESET)
+}
+
 document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 	buffer := current(app)
 	snapshot := buffer.snapshot
@@ -225,6 +251,7 @@ document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 		move_to(output, y, row_margin(app, line))
 		write_row(output, line, snapshot.sels, app.osc)
 	}
+	write_scrollbar(app, output, len(rows), buffer.top, height)
 	return row - buffer.top, row_margin(app, rows[row]) + column
 }
 

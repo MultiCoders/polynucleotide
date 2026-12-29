@@ -37,6 +37,8 @@ Small Markdown tables start at the prose margin. Wider tables expand into both m
 | `:center insert` | Center on `i` or any other entry to Insert mode, restore full width on Escape |
 | `:center off` or startup flag `--full-width` | Use the full terminal width |
 
+The last terminal column always shows a scrollbar. Its thumb covers the visible share of the wrapped rows and fills the column when the whole note fits. It is an indicator and ignores clicks.
+
 The built-in truecolor palette matches Helix's `everforest_dark` with the document background left to the terminal. The editor uses your terminal font and preserves transparency. Changes to Helix's configuration do not update Polynucleotide.
 
 ### Syntax highlighting
@@ -93,7 +95,7 @@ Undo and recovery use private files in `$XDG_STATE_HOME/polynucleotide`, default
 
 ## Known limits
 
-- **Large documents.** A redraw builds cells for the entire document, including off-screen text. Vertical motions also compute the layout. Code highlighting scans whole files or fenced blocks. Undo stores whole snapshots. Long notes can therefore cost more memory and typing time. No maximum responsive note size has been measured.
+- **Large documents.** A redraw builds cells for the entire document, including off-screen text. Vertical motions also compute the layout. Code highlighting scans whole files or fenced blocks. Undo stores whole snapshots. Long notes can therefore cost more memory and typing time. With the default build, a redraw of a synthetic mixed note took about 1 ms at 5 KB, 17 ms at 50 KB and 170 ms at 500 KB on one machine.
 - **Markdown.** The renderer recognizes a line-oriented subset. Reference links, nested list continuations, fences inside block quotes and complex combinations of emphasis can render differently from CommonMark. Use Space then `r` to check the source.
 - **Highlighting.** The lexer works from tokens and neighboring characters. It can misclassify identifiers, interpolated strings, embedded languages and ambiguous punctuation. [Helix uses Tree-sitter grammars and queries](https://docs.helix-editor.com/guides/adding_languages.html). Matching its palette does not guarantee identical token colors.
 - **Editing.** Vertical motion through a short row can lose the original column. Pair matching counts delimiters even inside quoted strings and comments. See [Differences from Helix](#differences-from-helix) for multi-selection, repeat and search behavior.

@@ -13,7 +13,7 @@ edit_wrapped_links :: proc(t: ^testing.T) {
 	init_buf(&buffer, source)
 	app := App {
 		buffer = &buffer,
-		width  = 4,
+		width  = 5, // Including the scrollbar.
 		watch  = -1,
 	}
 	defer free_buffer(&buffer)
@@ -32,7 +32,7 @@ edit_wrapped_links :: proc(t: ^testing.T) {
 	keys(&app, " ", "r", "%")
 	search(&app, "s", "hidden")
 	testing.expect_value(t, len(buffer.snapshot.sels), 2)
-	rows := layout(source, app.width, positions(&buffer), app.raw)
+	rows := document_rows(&app, &buffer)
 	for selection in buffer.snapshot.sels {
 		y, x := cell_at(rows, selection.cursor)
 		testing.expect_value(t, rows[y].cells[x].start, selection.cursor)
@@ -95,7 +95,7 @@ click_places_cursor :: proc(t: ^testing.T) {
 	for expected in ([]Click {
 			{0, 6, 1}, // Second character of the first row.
 			{0, 0, 0}, // Left margin.
-			{0, 19, 3}, // Past the end of the line.
+			{0, 18, 3}, // Past the end of the line.
 			{1, 6, 5}, // Both halves of a wide character.
 			{1, 7, 5},
 			{1, 8, 9}, // A link label with concealed syntax.
@@ -109,6 +109,8 @@ click_places_cursor :: proc(t: ^testing.T) {
 	point(&buffer, 0)
 	click(&app, 5, 5)
 	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 0) // Status line.
+	click(&app, 1, 19)
+	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 0) // Scrollbar.
 	keys(&app, "v")
 	click(&app, 0, 7)
 	testing.expect_value(t, buffer.snapshot.sels[0], Sel{0, 2})

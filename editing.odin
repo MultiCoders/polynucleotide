@@ -56,6 +56,9 @@ click :: proc(app: ^App, screen_row, screen_column: int) {
 	if screen_row >= app.height - 1 {
 		return // The status line.
 	}
+	if has_scrollbar(app) && screen_column == app.width - 1 {
+		return // The scrollbar only shows the position.
+	}
 	buffer := current(app)
 	rows := document_rows(app, buffer)
 	row := rows[clamp(buffer.top + screen_row, 0, len(rows) - 1)]

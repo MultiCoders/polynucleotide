@@ -190,6 +190,28 @@ class Editor(unittest.TestCase):
         self.finish()
         self.assertEqual(self.note.read_bytes(), source)
 
+    def test_scrollbar(self):
+        def bar(frame, height):
+            thumb = ESC + b"[38;2;133;146;137m" + "▐".encode()
+            track = ESC + b"[38;2;71;82;88m" + "▐".encode()
+            cells = []
+            for row in range(1, height + 1):
+                at = ESC + f"[{row};100H".encode()
+                self.assertTrue(at + thumb in frame or at + track in frame, row)
+                cells.append("#" if at + thumb in frame else ".")
+            return "".join(cells)
+
+        # Always visible, even when the whole note fits.
+        self.assertEqual(bar(self.wait_for("Normal"), 23), "#" * 23)
+        self.finish()
+        self.note.write_text("\n".join(f"line {i}" for i in range(92)))
+        self.start("--full-width")
+        self.assertEqual(bar(self.wait_for("Normal"), 23), "#" * 5 + "." * 18)
+        self.send("ge")
+        self.wait_for("line 91")
+        self.assertEqual(bar(self.wait_for("Normal"), 23), "." * 18 + "#" * 5)
+        self.finish()
+
     def test_mouse_click_and_wheel(self):
         self.finish()
         self.note.write_text("\n".join(f"line {i}" for i in range(60)))

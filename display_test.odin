@@ -32,9 +32,9 @@ centered_motions :: proc(t: ^testing.T) {
 	testing.expect_value(t, buffer.snapshot.sels[0], Sel{1, 1})
 	testing.expect_value(t, buffer.snapshot.sels[1], Sel{8, 8})
 	keys(&app, ",", " ", "z")
-	testing.expect_value(t, document_width(&app), 15)
+	testing.expect_value(t, document_width(&app), 14) // One column for the scrollbar.
 	command(&app, "center insert")
-	testing.expect_value(t, document_width(&app), 15)
+	testing.expect_value(t, document_width(&app), 14) // One column for the scrollbar.
 	keys(&app, "i")
 	testing.expect_value(t, document_width(&app), 6)
 	app.width = 1
@@ -43,7 +43,7 @@ centered_motions :: proc(t: ^testing.T) {
 	app.width = 101
 	testing.expect_value(t, document_width(&app), 40)
 	keys(&app, "esc")
-	testing.expect_value(t, document_width(&app), 101)
+	testing.expect_value(t, document_width(&app), 100)
 	testing.expect_value(t, buffer.snapshot.text, source)
 	testing.expect(t, len(buffer.past) == 0 && !buffer.journal)
 }
@@ -154,7 +154,7 @@ centered_tables :: proc(t: ^testing.T) {
 		for row in document_rows(&app, &buffer) {
 			testing.expect(t, column_width(row.cells) <= width)
 			if row.start >= rows[1].start && row.start < rows[4].start {
-				testing.expect_value(t, row.width, min(30, width))
+				testing.expect_value(t, row.width, min(30, max(1, width - 1)))
 			}
 		}
 	}
@@ -164,4 +164,57 @@ centered_tables :: proc(t: ^testing.T) {
 		testing.expect_value(t, row.width, 20)
 	}
 	testing.expect_value(t, buffer.snapshot.text, source)
+}
+
+@(test)
+scrollbar_position :: proc(t: ^testing.T) {
+	Case :: struct {
+		row_count, top, height, start, size: int,
+	}
+	for expected in ([]Case {
+			{1, 0, 10, 0, 10}, // Everything fits.
+			{10, 0, 10, 0, 10},
+			{11, 0, 10, 0, 9},
+			{11, 1, 10, 1, 9},
+			{40, 0, 10, 0, 2},
+			{40, 29, 10, 7, 2}, // One row short of the end.
+			{40, 30, 10, 8, 2},
+			{100_000, 99_990, 10, 9, 1},
+			{5, 4, 1, 0, 1},
+		}) {
+		start, size := scroll_thumb(expected.row_count, expected.top, expected.height)
+		testing.expect_value(t, start, expected.start)
+		testing.expect_value(t, size, expected.size)
+	}
+}
+
+@(test)
+text_leaves_room_for_scrollbar :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	buffer: Buffer
+	init_buf(&buffer, "abcdefghijklmnop 界界界界\n\n|a|bbbbbbbbbbbb|\n|-|-|\n|cc|d|")
+	defer free_buffer(&buffer)
+	app := App {
+		buffer = &buffer,
+	}
+	point(&buffer, 17)
+	for mode in ([]Writing_Width{.Full, .Centered}) {
+		app.writing_width = mode
+		for percent in ([]int{40, 100}) {
+			app.width_percent = percent
+			for width in 2 ..= 30 {
+				app.width = width
+				for row in document_rows(&app, &buffer) {
+					// A caret at the line end may still overhang the text.
+					text := column_width(row.cells)
+					if len(row.cells) > 0 && row.cells[len(row.cells) - 1].text == " " {
+						text -= 1
+					}
+					testing.expect(t, row_margin(&app, row) + text <= width - 1)
+				}
+			}
+		}
+	}
 }
