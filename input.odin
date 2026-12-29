@@ -1,5 +1,6 @@
 package main
 
+import "core:strconv"
 import "core:strings"
 import "core:unicode/utf8"
 
@@ -43,6 +44,36 @@ sequence_name :: proc(sequence: string) -> string {
 	return ""
 }
 
+// Mouse reports look like "[<button;column;row" and then M for a press or m
+// for a release. Return a plain left press unchanged for decode_click.
+mouse_name :: proc(report: string) -> string {
+	if strings.has_suffix(report, "m") {
+		return ""
+	}
+	if strings.has_prefix(report, "[<64;") {
+		return "wheel-up"
+	}
+	if strings.has_prefix(report, "[<65;") {
+		return "wheel-down"
+	}
+	return strings.has_prefix(report, "[<0;") ? report : ""
+}
+
+// Terminals count from one. The result counts rows and columns from zero.
+decode_click :: proc(key: string) -> (row, column: int, ok: bool) {
+	if !strings.has_prefix(key, "[<0;") || !strings.has_suffix(key, "M") {
+		return
+	}
+	position := key[len("[<0;"):len(key) - 1]
+	separator := strings.index_byte(position, ';')
+	if separator < 0 {
+		return
+	}
+	column = strconv.parse_int(position[:separator], 10) or_return
+	row = strconv.parse_int(position[separator + 1:], 10) or_return
+	return row - 1, column - 1, row > 0 && column > 0
+}
+
 // A zero byte count requests more data. Only a lone Escape times out.
 // A pasted block is one event, even when it contains terminal key sequences.
 decode_key :: proc(data: string, timeout: bool) -> (key: string, consumed: int, paste: bool) {
@@ -76,6 +107,9 @@ decode_key :: proc(data: string, timeout: bool) -> (key: string, consumed: int, 
 					return
 				}
 				return data[start:start + end], start + end + len(terminator), true
+			}
+			if strings.has_prefix(sequence, "[<") {
+				return mouse_name(sequence), i + 1, false
 			}
 			return sequence_name(sequence), i + 1, false
 		}

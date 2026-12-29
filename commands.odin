@@ -227,10 +227,27 @@ open_url :: proc(app: ^App) {
 	say(app, "xdg-open failed")
 }
 
+WHEEL_LINES :: 3
+
 dispatch :: proc(app: ^App, key: string, paste: bool) {
 	if !paste && key == "focus" {
 		check_files(app)
 		return
+	}
+	if !paste {
+		if key == "wheel-up" || key == "wheel-down" {
+			for _ in 0 ..< WHEEL_LINES {
+				dispatch(app, key == "wheel-up" ? "up" : "down", false)
+			}
+			return
+		}
+		if row, column, ok := decode_click(key); ok {
+			if app.panel == .Edit || app.panel == .Manual {
+				say(app, "")
+				click(app, row, column)
+			}
+			return
+		}
 	}
 	say(app, "")
 	switch app.panel {

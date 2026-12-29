@@ -27,6 +27,7 @@ Check a box only after implementing and testing it. These items describe the tar
 ## Helix-style editing
 
 - [x] Selection first. Counts, word and line motions, find and till, extend, reverse and collapse, matching pairs and text objects. Arrow keys are primary throughout the UI.
+- [x] Click to place the cursor, including in the centered column, wrapped rows, concealed links and a scrolled view. Move with the wheel.
 - [x] Insert, append, change, delete, yank, paste, registers, repeat, indent and move lines with Alt+Up or Alt+Down.
 - [x] Multiple selections, regex search, select and split, add or remove a selection, undo as one transaction.
 - [x] File picker, buffer picker, directory search, jump history and command prompt. Show contextual key hints only when useful. Track missing Helix commands against the upstream keymap before claiming parity.

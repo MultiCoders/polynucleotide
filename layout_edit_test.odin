@@ -68,3 +68,72 @@ task_edits_skip_literals :: proc(t: ^testing.T) {
 	keys(&app, "u")
 	testing.expect_value(t, buffer.snapshot.text, source)
 }
+
+@(test)
+click_places_cursor :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	buffer: Buffer
+	// A 20 column terminal with a 10 column centered page: the margin is 5.
+	source := "top\na界[x](hidden)cd efghij\nend"
+	init_buf(&buffer, source)
+	app := App {
+		buffer = &buffer,
+		width  = 20,
+		height = 6,
+		watch  = -1,
+	}
+	app.writing_width = .Centered
+	app.width_percent = 50
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
+
+	Click :: struct {
+		row, column, offset: int,
+	}
+	for expected in ([]Click {
+			{0, 6, 1}, // Second character of the first row.
+			{0, 0, 0}, // Left margin.
+			{0, 19, 3}, // Past the end of the line.
+			{1, 6, 5}, // Both halves of a wide character.
+			{1, 7, 5},
+			{1, 8, 9}, // A link label with concealed syntax.
+			{2, 5, 25}, // The second screen row of a wrapped line.
+			{4, 5, 29}, // Below the last row.
+		}) {
+		point(&buffer, 0)
+		click(&app, expected.row, expected.column)
+		testing.expect_value(t, buffer.snapshot.sels[0], Sel{expected.offset, expected.offset})
+	}
+	point(&buffer, 0)
+	click(&app, 5, 5)
+	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 0) // Status line.
+	keys(&app, "v")
+	click(&app, 0, 7)
+	testing.expect_value(t, buffer.snapshot.sels[0], Sel{0, 2})
+	// A scrolled view starts at buffer.top.
+	keys(&app, "esc")
+	buffer.top = 3
+	click(&app, 0, 6)
+	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 30)
+}
+
+@(test)
+decode_mouse_reports :: proc(t: ^testing.T) {
+	key, size, paste := decode_key("\x1b[<0;12;3Mx", false)
+	testing.expect(t, size == 10 && !paste)
+	row, column, ok := decode_click(key)
+	testing.expect(t, ok && row == 2 && column == 11)
+	// Releases, other buttons and unfinished reports never move the cursor.
+	key, size, _ = decode_key("\x1b[<0;12;3m", false)
+	testing.expect(t, key == "" && size == 10)
+	key, _, _ = decode_key("\x1b[<2;12;3M", false)
+	testing.expect_value(t, key, "")
+	_, size, _ = decode_key("\x1b[<0;12", false)
+	testing.expect_value(t, size, 0)
+	key, _, _ = decode_key("\x1b[<65;1;1M", false)
+	testing.expect_value(t, key, "wheel-down")
+	_, _, ok = decode_click("[<0;0;0M")
+	testing.expect(t, !ok)
+}

@@ -31,18 +31,40 @@ cell_at :: proc(rows: []Row, cursor: int) -> (int, int) {
 	return 0, 0
 }
 
-vertical :: proc(rows: []Row, cursor, delta: int) -> int {
-	y, x := cell_at(rows, cursor)
-	row := rows[clamp(y + delta, 0, len(rows) - 1)]
-	last := row.start
+// The source offset shown at a column, or the row's last cell beyond its end.
+offset_at :: proc(row: Row, column: int) -> int {
+	remaining := column
+	offset := row.start
 	for cell in row.cells {
-		last = cell.start
-		if x < cell.width {
+		offset = cell.start
+		if remaining < cell.width {
 			break
 		}
-		x -= cell.width
+		remaining -= cell.width
 	}
-	return last
+	return offset
+}
+
+vertical :: proc(rows: []Row, cursor, delta: int) -> int {
+	y, x := cell_at(rows, cursor)
+	return offset_at(rows[clamp(y + delta, 0, len(rows) - 1)], x)
+}
+
+// Resolve the click against the rows on screen before moving the cursor,
+// since the move can reveal concealed syntax and shift the text.
+click :: proc(app: ^App, screen_row, screen_column: int) {
+	if screen_row >= app.height - 1 {
+		return // The status line.
+	}
+	buffer := current(app)
+	rows := document_rows(app, buffer)
+	row := rows[clamp(buffer.top + screen_row, 0, len(rows) - 1)]
+	cursor := offset_at(row, screen_column - row_margin(app, row))
+	anchor := app.mode == .Select ? buffer.snapshot.sels[0].anchor : cursor
+	select_all(buffer, []Sel{{anchor, cursor}})
+	put(&app.prefix, "")
+	app.count = 0
+	app.repeats_line_selection = false
 }
 
 kind :: proc(source: string, cursor: int) -> int {

@@ -156,6 +156,11 @@ write_row :: proc(output: ^strings.Builder, row: Row, selections: []Sel, osc: bo
 	strings.write_string(output, "\x1b[0m")
 }
 
+// The blank columns left of a row. Drawing and mouse clicks must agree.
+row_margin :: proc(app: ^App, row: Row) -> int {
+	return (app.width - row.width) / 2
+}
+
 document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 	buffer := current(app)
 	snapshot := buffer.snapshot
@@ -165,10 +170,10 @@ document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 	buffer.top = clamp(buffer.top, max(0, row - height + 1), row)
 	buffer.top = min(buffer.top, max(0, len(rows) - height))
 	for line, y in rows[buffer.top:min(len(rows), buffer.top + height)] {
-		move_to(output, y, (app.width - line.width) / 2)
+		move_to(output, y, row_margin(app, line))
 		write_row(output, line, snapshot.sels, app.osc)
 	}
-	return row - buffer.top, (app.width - rows[row].width) / 2 + column
+	return row - buffer.top, row_margin(app, rows[row]) + column
 }
 
 review_pane :: proc(app: ^App, output: ^strings.Builder, x, y, width, height: int, right: bool) {

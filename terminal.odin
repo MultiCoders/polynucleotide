@@ -6,8 +6,11 @@ import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
 
-enter_terminal :: "\x1b[?1049h\x1b[?7l\x1b[?2004h\x1b[?1004h"
-leave_terminal :: "\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1004l\x1b[?2004l\x1b[?7h\x1b[?1049l"
+// 1000 reports mouse buttons and the wheel, 1006 selects the decimal format
+// that also works beyond column 223. Shift still reaches the terminal's own
+// text selection.
+enter_terminal :: "\x1b[?1049h\x1b[?7l\x1b[?2004h\x1b[?1004h\x1b[?1000h\x1b[?1006h"
+leave_terminal :: "\x1b[0 q\x1b[0m\x1b[?25h\x1b[?1006l\x1b[?1000l\x1b[?1004l\x1b[?2004l\x1b[?7h\x1b[?1049l"
 
 stopping: i32
 

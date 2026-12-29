@@ -190,6 +190,25 @@ class Editor(unittest.TestCase):
         self.finish()
         self.assertEqual(self.note.read_bytes(), source)
 
+    def test_mouse_click_and_wheel(self):
+        self.finish()
+        self.note.write_text("\n".join(f"line {i}" for i in range(60)))
+        self.start()
+        self.wait_for(ESC + b"[?1006h")
+        self.wait_for("Normal")
+        # The centered page starts at column 31. Click the 6 of "line 6".
+        self.send(ESC + b"[<0;36;7M" + ESC + b"[<0;36;7m")
+        self.wait_for(ESC + b"[7;36H" + ESC + b"[2 q")
+        self.send(ESC + b"[<65;36;7M")
+        self.wait_for(ESC + b"[10;36H" + ESC + b"[2 q")
+        # Scroll with the keyboard, then click a row in the moved view.
+        self.send("50G")
+        self.wait_for(ESC + b"[23;31H" + ESC + b"[2 q")
+        self.send(ESC + b"[<0;31;1M" + ESC + b"[<0;31;1miX\x1b")
+        self.wait_for("modified")
+        self.finish(":wq\r")
+        self.assertIn("\nXline 27\n", self.note.read_text())
+
     def test_external_link_with_mock_opener(self):
         self.finish()
         url = "https://example.org/a?x=1&y=2"
