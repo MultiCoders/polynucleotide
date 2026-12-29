@@ -110,7 +110,7 @@ python3 tests/terminal.py
 
 The Python standard-library suite drives the binary through pseudo-terminals with temporary notes and state. It uses a mock URL opener. See [features.md](features.md) for the checklist and [AGENTS.md](AGENTS.md) for design constraints.
 
-- `buffer.odin`, `editing.odin` and `graphemes.odin` own source edits, selections and movement. A snapshot owns its text and selections. Undo moves snapshots between stacks.
-- `markdown.odin`, `layout.odin` and `tables.odin` produce source-mapped cells. `syntax.odin` classifies source bytes. `theme.odin` maps syntax to terminal colors. `screen.odin` and `overlays.odin` draw the document and floating panels. `terminal.odin`, `input.odin` and `commands.odin` handle the event loop, decoding and dispatch.
+- `buffer.odin` and `editing.odin` own source edits, selections and movement. A snapshot owns its text and selections. Undo moves snapshots between stacks.
+- `markdown.odin` and `layout.odin` produce source-mapped cells, including aligned tables. `syntax.odin` classifies source bytes. `screen.odin` holds the color theme and draws the document and floating panels. `terminal.odin` runs the event loop and decodes input. `commands.odin` dispatches it. `main.odin` handles startup and settings.
 - `notes.odin` indexes names and resolves links. `storage.odin` and `history.odin` manage durable writes. `review.odin` handles decisions. `diff.odin` shares a line alignment between review and three-way merge.
 - The frame arena is cleared between keys. Persistent strings and snapshots use the heap. Review, picker and index each have their own arena. Avoid retaining source slices across edits or references across an arena reset.
