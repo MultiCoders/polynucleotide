@@ -34,11 +34,11 @@ Check a box only after implementing and testing it. These items describe the tar
 
 ## Markdown presentation
 
-- [ ] Edit and render in one view. Keep the underlying text unchanged until an edit. Provide a raw source toggle.
+- [x] Edit and render in one view. Keep the underlying text unchanged until an edit. Provide a raw source toggle.
 - [ ] Show link labels without URLs. Reveal syntax for the active element. Enter follows a link. Show the destination before opening an external URL and use OSC 8 where supported.
-- [ ] Map displayed cells back to source ranges. Test movement, copying, deletion, search hits and multiple selections across hidden syntax and wrapped lines.
-- [ ] Render headings, emphasis, inline code, fenced code, lists, task boxes and quotes. Toggle tasks from the keyboard.
-- [ ] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source.
+- [x] Map displayed cells back to source ranges. Test movement, copying, deletion, search hits and multiple selections across hidden syntax and wrapped lines.
+- [x] Render headings, emphasis, inline code, fenced code, lists, task boxes and quotes. Toggle tasks from the keyboard.
+- [x] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source.
 
 ## Notes and categories
 

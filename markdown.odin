@@ -9,7 +9,7 @@ Link :: struct {
 	wiki:       bool,
 }
 
-// All offsets refer to the original source. Both ends are exclusive.
+// All offsets refer to the original source. Starts are inclusive and ends exclusive.
 // Marks are emitted in source order, outer before inner, and never cross.
 Mark :: struct {
 	start, end:                 int,
@@ -44,7 +44,9 @@ parse_links :: proc(source: string) -> []Link {
 
 run_end :: proc(source: string, start: int) -> int {
 	after := start + 1
-	for after < len(source) && source[after] == source[start] {after += 1}
+	for after < len(source) && source[after] == source[start] {
+		after += 1
+	}
 	return after
 }
 
@@ -55,8 +57,12 @@ markdown :: proc(source: string) -> []Mark {
 		end := line_end(source, start)
 		line := source[:end]
 		at := start
-		for at < end && (line[at] == ' ' || line[at] == '\t') {at += 1}
-		if at == end {continue}
+		for at < end && (line[at] == ' ' || line[at] == '\t') {
+			at += 1
+		}
+		if at == end {
+			continue
+		}
 		if fence != "" {
 			closes :=
 				strings.has_prefix(line[at:], fence) &&
@@ -88,9 +94,13 @@ block_prefix :: proc(marks: ^[dynamic]Mark, line: string, start: int) -> int {
 	for at < len(line) && line[at] == '>' {
 		append(marks, Mark{at, at + 1, at, at + 1, .Quote, ""})
 		at += 1
-		if at < len(line) && line[at] == ' ' {at += 1}
+		if at < len(line) && line[at] == ' ' {
+			at += 1
+		}
 	}
-	if at == len(line) {return at}
+	if at == len(line) {
+		return at
+	}
 	if line[at] == '#' {
 		after := run_end(line, at)
 		if after - at <= 6 && after < len(line) && line[after] == ' ' {
@@ -99,13 +109,21 @@ block_prefix :: proc(marks: ^[dynamic]Mark, line: string, start: int) -> int {
 		}
 	}
 	end := at
-	for end < len(line) && line[end] >= '0' && line[end] <= '9' {end += 1}
-	if end + 1 >= len(line) || line[end + 1] != ' ' {return at}
+	for end < len(line) && line[end] >= '0' && line[end] <= '9' {
+		end += 1
+	}
+	if end + 1 >= len(line) || line[end + 1] != ' ' {
+		return at
+	}
 	if end > at {
-		if line[end] != '.' && line[end] != ')' {return at}
+		if line[end] != '.' && line[end] != ')' {
+			return at
+		}
 		append(marks, Mark{at, end + 1, at, end + 1, .Number, ""})
 	} else {
-		if line[at] != '-' && line[at] != '*' && line[at] != '+' {return at}
+		if line[at] != '-' && line[at] != '*' && line[at] != '+' {
+			return at
+		}
 		append(marks, Mark{at, at + 1, at, at + 1, .Bullet, ""})
 	}
 	at = end + 2
@@ -124,7 +142,9 @@ block_prefix :: proc(marks: ^[dynamic]Mark, line: string, start: int) -> int {
 
 valid_target :: proc(target: string) -> bool {
 	for r in target {
-		if unicode.is_control(r) {return false}
+		if unicode.is_control(r) {
+			return false
+		}
 	}
 	return target != ""
 }
@@ -132,24 +152,38 @@ valid_target :: proc(target: string) -> bool {
 link_mark :: proc(line: string, start: int) -> (Mark, bool) {
 	label := start + 1
 	wiki := label < len(line) && line[label] == '['
-	if wiki {label += 1}
+	if wiki {
+		label += 1
+	}
 	split := -1
 	for at := label; at < len(line); at += 1 {
 		if line[at] == '\\' {
 			at += 1
 			continue
 		}
-		if line[at] == '[' {break}
-		if wiki && split < 0 && line[at] == '|' {split = at}
-		if line[at] != ']' {continue}
-		if at + 1 >= len(line) {break}
+		if line[at] == '[' {
+			break
+		}
+		if wiki && split < 0 && line[at] == '|' {
+			split = at
+		}
+		if line[at] != ']' {
+			continue
+		}
+		if at + 1 >= len(line) {
+			break
+		}
 		if wiki && line[at + 1] == ']' {
 			target_end := split < 0 ? at : split
 			target := strings.trim_space(line[label:target_end])
-			if split >= 0 && split + 1 < at {label = split + 1}
+			if split >= 0 && split + 1 < at {
+				label = split + 1
+			}
 			return Mark{start, at + 2, label, at, .Wiki, target}, valid_target(target)
 		}
-		if wiki || line[at + 1] != '(' {break}
+		if wiki || line[at + 1] != '(' {
+			break
+		}
 		depth := 1
 		for close := at + 2; close < len(line); close += 1 {
 			switch line[close] {
@@ -161,7 +195,9 @@ link_mark :: proc(line: string, start: int) -> (Mark, bool) {
 				depth -= 1
 				if depth == 0 {
 					target := strings.trim_space(line[at + 2:close])
-					if title := strings.index(target, " \""); title > 0 {target = target[:title]}
+					if title := strings.index(target, " \""); title > 0 {
+						target = target[:title]
+					}
 					if len(target) >= 2 && target[0] == '<' && target[len(target) - 1] == '>' {
 						target = target[1:len(target) - 1]
 					}
@@ -175,7 +211,9 @@ link_mark :: proc(line: string, start: int) -> (Mark, bool) {
 }
 
 inline_marks :: proc(marks: ^[dynamic]Mark, line: string, start, depth: int) {
-	if depth >= 12 {return}
+	if depth >= 12 {
+		return
+	}
 	for at := start; at < len(line); {
 		switch line[at] {
 		case '\\':
@@ -206,15 +244,23 @@ inline_marks :: proc(marks: ^[dynamic]Mark, line: string, start, depth: int) {
 			close := after
 			for close < len(line) {
 				index := strings.index_byte(line[close:], delimiter[0])
-				if index < 0 {break}
+				if index < 0 {
+					break
+				}
 				close += index
 				end := run_end(line, close)
 				if end - close == len(delimiter) &&
 				   (code || line[close - 1] != '\\' && line[close - 1] != ' ') {
 					mark := Mark{at, end, after, close, .Emphasis, ""}
-					if code {mark.kind = .Code} else if len(delimiter) == 2 {mark.kind = .Strong}
+					if code {
+						mark.kind = .Code
+					} else if len(delimiter) == 2 {
+						mark.kind = .Strong
+					}
 					append(marks, mark)
-					if !code {inline_marks(marks, line[:close], after, depth + 1)}
+					if !code {
+						inline_marks(marks, line[:close], after, depth + 1)
+					}
 					after = end
 					break
 				}
