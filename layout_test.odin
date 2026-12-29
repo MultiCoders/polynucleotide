@@ -115,3 +115,55 @@ aligned_table :: proc(t: ^testing.T) {
 		testing.expect(t, column_width(row.cells) <= 4)
 	}
 }
+
+@(test)
+wrap_whole_words :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	Case :: struct {
+		source: string,
+		width:  int,
+		rows:   []string,
+	}
+	for expected in ([]Case {
+			{"one two three", 8, {"one two ", "three "}},
+			{"one two three", 7, {"one two", "three "}}, // The space hangs.
+			{"one two three", 6, {"one ", "two ", "three "}},
+			{"abcdefghij", 4, {"abcd", "efgh", "ij "}},
+			{"- abcdefghij", 6, {"• abcd", "efghij"}}, // Too long for any row.
+			{"a b  cd", 3, {"a b", "cd "}}, // All the spaces hang.
+			{"ab 界界", 5, {"ab ", "界界 "}},
+			{"to **bold** x", 6, {"to ", "bold x"}},
+			{"ab\tcd", 7, {"ab    ", "cd "}},
+		}) {
+		rows := layout(expected.source, expected.width, nil, false)
+		testing.expect_value(t, len(rows), len(expected.rows))
+		for row, index in rows[:min(len(rows), len(expected.rows))] {
+			testing.expect_value(t, row_text(row), expected.rows[index])
+		}
+	}
+	// Showing the caret at the line end leaves the words where they are.
+	rows := layout("one two", 7, []int{7}, false)
+	testing.expect_value(t, len(rows), 2)
+	testing.expect_value(t, row_text(rows[0]), "one two")
+	// The hanging space is still a cursor position, just past the last word.
+	rows = layout("one two three", 7, nil, false)
+	y, x := cell_at(rows, 7)
+	testing.expect(t, y == 0 && x == 7)
+	testing.expect_value(t, offset_at(rows[0], 7), 7)
+	y, x = cell_at(rows, 8)
+	testing.expect(t, y == 1 && x == 0)
+	// Wrapping never loses, repeats or reorders a source position.
+	source := "a bb  ccc\tdddd eeeee 界界 ffffffffffff g"
+	for width in 1 ..= 20 {
+		at := 0
+		for row in layout(source, width, []int{len(source)}, true) {
+			testing.expect_value(t, row.start, at)
+			testing.expect(t, column_width(row.cells) <= width)
+			for cell in row.cells {
+				testing.expect_value(t, cell.start, at)
+				at = cell.end
+			}
+		}
+		testing.expect_value(t, at, len(source))
+	}
+}

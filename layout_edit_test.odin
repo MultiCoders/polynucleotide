@@ -99,7 +99,7 @@ click_places_cursor :: proc(t: ^testing.T) {
 			{1, 6, 5}, // Both halves of a wide character.
 			{1, 7, 5},
 			{1, 8, 9}, // A link label with concealed syntax.
-			{2, 5, 25}, // The second screen row of a wrapped line.
+			{2, 5, 22}, // The second screen row of a wrapped line.
 			{4, 5, 29}, // Below the last row.
 		}) {
 		point(&buffer, 0)

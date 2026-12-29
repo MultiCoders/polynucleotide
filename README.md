@@ -37,6 +37,8 @@ Small Markdown tables start at the prose margin. Wider tables expand into both m
 | `:center insert` | Center on `i` or any other entry to Insert mode, restore full width on Escape |
 | `:center off` or startup flag `--full-width` | Use the full terminal width |
 
+Lines wrap between words. A word is split only when it is longer than a whole row.
+
 The last terminal column always shows a scrollbar. Its thumb covers the visible share of the wrapped rows and fills the column when the whole note fits. It is an indicator and ignores clicks.
 
 The built-in truecolor palette matches Helix's `everforest_dark` with the document background left to the terminal. The editor uses your terminal font and preserves transparency. Changes to Helix's configuration do not update Polynucleotide.

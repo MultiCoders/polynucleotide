@@ -103,11 +103,13 @@ decorate :: proc(cell: ^Cell, visible: Visible_Mark) {
 	}
 }
 
+TAB :: "    "
+
 // Notes may contain arbitrary control characters. Only the terminal
 // backend should be able to issue escape sequences.
 display_text :: proc(text: string) -> string {
 	if text == "\t" {
-		return "    "
+		return TAB
 	}
 	if len(text) == 1 && text[0] >= 32 && text[0] < 127 {
 		return text
@@ -211,6 +213,22 @@ render_lines :: proc(
 	return lines[:]
 }
 
+// Whether the word starting at the first cell fits on a row of its own. The
+// final cell of a line is the caret position, not text.
+word_fits :: proc(cells: []Cell, columns: int) -> bool {
+	width := 0
+	for cell in cells[:len(cells) - 1] {
+		if cell.text == " " || cell.text == TAB {
+			break
+		}
+		width += cell.width
+		if width > columns {
+			return false
+		}
+	}
+	return true
+}
+
 // Rows, links and cells live in the caller's frame arena. Most displayed
 // text borrows the snapshot, which the editor keeps alive while drawing.
 layout :: proc(
@@ -231,6 +249,7 @@ layout :: proc(
 	for line in lines {
 		columns := max(prose_width, line.width)
 		first := 0
+		word := 0 // Index of the cell after the last space.
 		column := 0
 		start := line.start
 		cells := line.cells
@@ -252,12 +271,29 @@ layout :: proc(
 						break
 					}
 				}
-				append(&rows, Row{start, cells[first:index], columns})
-				first = index
-				start = cell.start
-				column = 0
+				// Let the spaces between two rows hang in the margin instead of
+				// indenting the next row.
+				if cell.text == " " && index < len(cells) - 1 {
+					cell.text = ""
+					cell.width = 0
+					word = index + 1
+					continue
+				}
+				// Move a whole word down. Split it only if it is too long for
+				// any row. The caret at the line end never moves a word.
+				split := index
+				if word > first && index < len(cells) - 1 && word_fits(cells[word:], columns) {
+					split = word
+				}
+				append(&rows, Row{start, cells[first:split], columns})
+				first = split
+				start = cells[split].start
+				column = column_width(cells[split:index])
 			}
 			column += cell.width
+			if cell.text == " " || cell.text == TAB {
+				word = index + 1
+			}
 		}
 		append(&rows, Row{start, cells[first:], columns})
 	}

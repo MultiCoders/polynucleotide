@@ -65,7 +65,7 @@ fenced_highlights :: proc(t: ^testing.T) {
 	testing.expect_value(t, lines[13].cells[0].syntax, Syntax.Comment)
 	for row in layout(source, 3, []int{0}, false) {
 		for cell in row.cells {
-			if cell.text != " " {
+			if cell.text != " " && cell.width > 0 { 	// Hanging spaces show nothing.
 				testing.expect_value(t, cell.text, source[cell.start:cell.end])
 			}
 			if cell.start >= len(source) - 6 && cell.start < len(source) {
