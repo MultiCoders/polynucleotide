@@ -46,3 +46,12 @@ merge_conflicts :: proc(t: ^testing.T) {
 	testing.expect_value(t, rows[1], Diff_Line{"", "added\n", true})
 	testing.expect(t, !rows[2].changed)
 }
+
+@(test)
+cursor_follows_unchanged_line :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	rows := diff_lines("a\nbc", "added\na\nbc")
+	testing.expect_value(t, translated_cursor(rows, 3), 9)
+	rows = diff_lines("a\nbc", "bc")
+	testing.expect_value(t, translated_cursor(rows, 3), 1)
+}

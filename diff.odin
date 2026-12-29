@@ -178,3 +178,17 @@ merge_text :: proc(original, mine, disk: string) -> []Part {
 	}
 	return result[:]
 }
+
+// Carry the cursor along when unrelated lines above it were inserted or
+// deleted. point() subsequently rounds the column to a grapheme boundary.
+translated_cursor :: proc(lines: []Diff_Line, cursor: int) -> int {
+	left, right := 0, 0
+	for line in lines {
+		if cursor < left + len(line.mine) {
+			return right + min(cursor - left, line_end(line.disk, 0))
+		}
+		left += len(line.mine)
+		right += len(line.disk)
+	}
+	return right
+}

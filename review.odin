@@ -84,11 +84,12 @@ incoming_disk :: proc(buffer: ^Buffer) -> Disk {
 	return read_disk(buffer.alias)
 }
 
-check_files :: proc(app: ^App) {
+check_files :: proc(app: ^App) -> (updated: bool) {
 	app.stale = true
 	for buffer in app.buffers {
 		incoming := incoming_disk(buffer)
-		if !same_version(buffer.disk, incoming) {
+		if !same_version(buffer.disk, incoming) && !buffer.conflict {
+			updated = true
 			buffer.conflict = true
 			buffer.paused = true
 			if buffer == app.buffer && app.panel == .Edit && app.mode == .Normal {
@@ -96,6 +97,7 @@ check_files :: proc(app: ^App) {
 			}
 		}
 	}
+	return
 }
 
 save :: proc(app: ^App, buffer: ^Buffer, manual: bool) -> bool {
@@ -112,7 +114,11 @@ save :: proc(app: ^App, buffer: ^Buffer, manual: bool) -> bool {
 		return false
 	}
 	if !dirty(buffer) {
-		buffer.paused = false
+		if buffer.paused {
+			buffer.paused = false
+			buffer.journal = true
+			persist(app, buffer)
+		}
 		say(app, "Saved")
 		return true
 	}
@@ -184,18 +190,20 @@ still_current :: proc(app: ^App) -> bool {
 	if same_version(incoming_disk(app.buffer), app.review.incoming) {
 		return true
 	}
+	preview := app.panel == .Preview
+	if preview {
+		put(&app.registers['m'], app.review.preview)
+	}
 	begin_review(app)
-	say(app, "Disk changed again — review refreshed")
+	if preview {
+		say(app, "Disk changed again · draft in register m")
+	} else {
+		say(app, "Disk changed again — review refreshed")
+	}
 	return false
 }
 
 accept_review :: proc(app: ^App, action: string) {
-	if action == "merge" && !same_version(incoming_disk(app.buffer), app.review.incoming) {
-		put(&app.registers['m'], app.review.preview)
-		begin_review(app)
-		say(app, "Disk changed again · draft in register m")
-		return
-	}
 	if !still_current(app) {
 		return
 	}
@@ -221,11 +229,13 @@ accept_review :: proc(app: ^App, action: string) {
 	if !incoming.exists && action != "recreate" {
 		return
 	}
-	if action == "disk" && buffer.snapshot.text != incoming.text {
-		replace_doc(app, incoming.text)
-	}
-	if action == "merge" {
-		replace_doc(app, app.review.preview)
+	if action == "disk" || action == "merge" {
+		replacement := action == "merge" ? app.review.preview : incoming.text
+		if buffer.snapshot.text != replacement {
+			cursor := translated_cursor(app.review.lines, buffer.snapshot.sels[0].cursor)
+			replace_doc(app, replacement)
+			point(buffer, cursor)
+		}
 	}
 	set_disk(buffer, incoming)
 	buffer.paused = action != "disk"
@@ -305,11 +315,7 @@ manual_key :: proc(app: ^App, key: string, paste: bool) {
 	} else {
 		app.panel = .Resolve
 	}
-	free_snap(app.scratch.snapshot)
-	clear_stack(&app.scratch.past)
-	clear_stack(&app.scratch.future)
-	delete(app.scratch.past)
-	delete(app.scratch.future)
+	free_buffer(&app.scratch)
 	app.scratch = {}
 }
 

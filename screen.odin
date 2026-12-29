@@ -36,6 +36,9 @@ status :: proc(app: ^App) -> string {
 	case .Preview:
 		return "Enter accept merge · :w afterwards to save · Esc defer"
 	case .Review:
+		if app.message != "" {
+			return app.message
+		}
 		incoming := app.review.incoming
 		if incoming.path != app.buffer.disk.path {
 			return cat(

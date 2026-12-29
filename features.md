@@ -16,13 +16,13 @@ Check a box only after implementing and testing it. These items describe the tar
 
 ## External edits and agent review
 
-- [ ] Keep the last synchronized text as the common base, alongside the current buffer and incoming disk version. Advance the base after successful saves and accepted reloads.
-- [ ] Watch the parent directory of each resolved open file. Handle in-place writes and replacement by rename. Coalesce bursts. Recheck on focus and before saves. Compare contents to ignore self-saves and unchanged events.
-- [ ] On a real change, pause autosave for this note. Offer a review even if the buffer is clean. Show current text on the left and disk text on the right, with highlighted changes and synchronized navigation. Stack panes on narrow terminals. Preserve cursor position where possible.
-- [ ] Take disk loads the incoming version as one undoable edit. Keep mine retains the buffer. Require an explicit save to replace the reviewed disk version. Deferring a decision keeps autosave paused.
-- [ ] Merge uses the common base to combine independent changes. For overlapping edits, let the user choose mine, disk, both or manually edit each conflict. Preview the result before saving. Never autosave unresolved conflicts.
-- [ ] If the file changes again during review, preserve local work and refresh the comparison before committing. For deletion, rename or a changed symlink target, ask before recreating or writing anywhere.
-- [ ] Test with two writers editing different paragraphs, the same line, repeated saves, atomic replacements, deletions and edits through an alias. Verify undo after accepting incoming changes and reopening.
+- [x] Keep the last synchronized text as the common base, alongside the current buffer and incoming disk version. Advance the base after successful saves and accepted reloads.
+- [x] Watch the parent directory of each resolved open file. Handle in-place writes and replacement by rename. Coalesce bursts. Recheck on focus and before saves. Compare contents to ignore self-saves and unchanged events.
+- [x] On a real change, pause autosave for this note. Offer a review even if the buffer is clean. Show current text on the left and disk text on the right, with highlighted changes and synchronized navigation. Stack panes on narrow terminals. Preserve cursor position where possible.
+- [x] Take disk loads the incoming version as one undoable edit. Keep mine retains the buffer. Require an explicit save to replace the reviewed disk version. Deferring a decision keeps autosave paused.
+- [x] Merge uses the common base to combine independent changes. For overlapping edits, let the user choose mine, disk, both or manually edit each conflict. Preview the result before saving. Never autosave unresolved conflicts.
+- [x] If the file changes again during review, preserve local work and refresh the comparison before committing. For deletion, rename or a changed symlink target, ask before recreating or writing anywhere.
+- [x] Test with two writers editing different paragraphs, the same line, repeated saves, atomic replacements, deletions and edits through an alias. Verify undo after accepting incoming changes and reopening.
 
 ## Helix-style editing
 

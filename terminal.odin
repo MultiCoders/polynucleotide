@@ -149,10 +149,11 @@ event_loop :: proc(app: ^App) -> string {
 		// watches, queue overflow and recreated directories still converge.
 		if (changed && time.tick_since(last_event) >= 100 * time.Millisecond) ||
 		   time.tick_since(last_poll) >= 2 * time.Second {
-			check_files(app)
+			if check_files(app) {
+				redraw = true
+			}
 			changed = false
 			last_poll = time.tick_now()
-			redraw = true
 		}
 		if idle(app) {
 			redraw = true

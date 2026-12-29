@@ -120,6 +120,29 @@ class Editor(unittest.TestCase):
         self.finish(":wq\r")
         self.assertEqual(other.read_bytes(), b"YZ")
 
+    def test_atomic_replacement_and_focus(self):
+        self.wait_for("Normal")
+        replacement = self.root / "replacement"
+        replacement.write_text("external replacement")
+        replacement.replace(self.note)
+        self.wait_for("Disk changed", 1.5)
+        self.send(":review\r")
+        self.wait_for("Mine")
+        self.wait_for("Disk")
+        self.wait_for("external replacement")
+        self.send("d")
+        self.wait_for("Loaded disk")
+        self.note.write_text("another change")
+        self.send(ESC + b"[I")
+        self.wait_for("Disk changed")
+        self.send(":review\rd")
+        self.wait_for("Loaded disk")
+        self.finish()
+        self.start()
+        self.wait_for("Normal")
+        self.finish("u:wq\r")
+        self.assertEqual(self.note.read_text(), "external replacement")
+
     def test_autosave_and_review(self):
         self.send(":autosave 200\riX\x1b")
         self.wait_for("Saved")
