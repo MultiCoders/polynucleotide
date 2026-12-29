@@ -13,7 +13,9 @@ With a file alone, its containing directory becomes the root. With a directory a
 
 Press Space in Normal mode to see the key legend over the document. Space then `b` opens a searchable buffer picker. Wide windows also show the selected buffer's current text, including unsaved edits. Escape closes either overlay.
 
-Space then `z` toggles a centered writing column. The text stays left-aligned and wraps at one third of the terminal width. The status line, pickers and review panes keep their usual size. The setting is shared by open buffers for this session.
+Space then `z` toggles a centered writing column. The text stays left-aligned and wraps at 40% of the terminal width. The status line, pickers and review panes keep their usual size. The setting is shared by open buffers for this session.
+
+Small Markdown tables start at the prose margin. Wider tables expand into both margins and stay centered as a block. If an aligned table exceeds the entire terminal, the editor drops the extra padding and wraps at the terminal edges. In raw view, table source wraps like prose.
 
 | Command | Width |
 | --- | --- |

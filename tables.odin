@@ -74,6 +74,11 @@ align_tables :: proc(lines: []Row, columns: int) {
 		for width in widths {
 			total += width
 		}
+		// Treat each table as one block. Even if the padded columns cannot
+		// fit, use the whole terminal before wrapping unpadded source.
+		for &line in lines[header:end] {
+			line.width = min(total, columns)
+		}
 		if total > columns {
 			continue
 		}

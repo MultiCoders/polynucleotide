@@ -21,26 +21,26 @@ centered_motions :: proc(t: ^testing.T) {
 	}
 	defer destroy_app(&app)
 	keys(&app, " ", "z")
-	testing.expect_value(t, document_width(&app), 5)
+	testing.expect_value(t, document_width(&app), 6)
 	frame := screen(&app)
-	testing.expect(t, strings.contains(frame, "\x1b[1;6H"))
-	testing.expect(t, strings.contains(frame, "\x1b[2;6H"))
+	testing.expect(t, strings.contains(frame, "\x1b[1;5H"))
+	testing.expect(t, strings.contains(frame, "\x1b[2;5H"))
 	keys(&app, "right", "down")
-	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 7)
+	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 8)
 	keys(&app, "up", "C")
 	testing.expect_value(t, buffer.snapshot.sels[0], Sel{1, 1})
-	testing.expect_value(t, buffer.snapshot.sels[1], Sel{7, 7})
+	testing.expect_value(t, buffer.snapshot.sels[1], Sel{8, 8})
 	keys(&app, ",", " ", "z")
 	testing.expect_value(t, document_width(&app), 15)
 	command(&app, "center insert")
 	testing.expect_value(t, document_width(&app), 15)
 	keys(&app, "i")
-	testing.expect_value(t, document_width(&app), 5)
+	testing.expect_value(t, document_width(&app), 6)
 	app.width = 1
 	testing.expect_value(t, document_width(&app), 1)
 	screen(&app)
 	app.width = 101
-	testing.expect_value(t, document_width(&app), 33)
+	testing.expect_value(t, document_width(&app), 40)
 	keys(&app, "esc")
 	testing.expect_value(t, document_width(&app), 101)
 	testing.expect_value(t, buffer.snapshot.text, source)
@@ -109,4 +109,58 @@ source_file_view :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(frame, PURPLE + "42"))
 	testing.expect(t, strings.contains(frame, GREY1 + "\x1b[3m# "))
 	testing.expect(t, !strings.contains(frame, "\x1b]8;"))
+}
+
+@(test)
+centered_tables :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	source := "intro\r\n|abcdefghijklmno|x|\r\n|---|---|\r\n|界|abcdefghijkl|\r\nafter\r\n|a|b|\r\n|---|---|"
+	buffer: Buffer
+	init_buf(&buffer, source)
+	defer free_buffer(&buffer)
+	app := App {
+		buffer        = &buffer,
+		watch         = -1,
+		width         = 50,
+		height        = 12,
+		writing_width = .Centered,
+	}
+	defer destroy_app(&app)
+	rows := document_rows(&app, &buffer)
+	testing.expect_value(t, len(rows), 7)
+	for row, index in rows {
+		wide := index >= 1 && index <= 3
+		testing.expect_value(t, row.width, wide ? 30 : 20)
+		if wide {
+			pipes := table_dividers(row)
+			testing.expect_value(t, len(pipes), 3)
+			testing.expect_value(t, column_width(row.cells[:pipes[1]]), 16)
+			testing.expect_value(t, column_width(row.cells[:pipes[2]]), 29)
+		}
+	}
+	// Moving to the end of an expanded row must not create a blank row.
+	keys(&app, "down", "end")
+	testing.expect_value(t, len(document_rows(&app, &buffer)), 7)
+	testing.expect(t, strings.contains(screen(&app), "\x1b[2;41H\x1b[2 q"))
+	keys(&app, "home", "down", "down", "right", "d")
+	testing.expect(t, strings.contains(buffer.snapshot.text, "||abcdefghijkl|"))
+	keys(&app, "u")
+	testing.expect_value(t, buffer.snapshot.text, source)
+
+	// If even the unpadded table overflows, wrap within the terminal.
+	for width in 1 ..= 50 {
+		app.width = width
+		for row in document_rows(&app, &buffer) {
+			testing.expect(t, column_width(row.cells) <= width)
+			if row.start >= rows[1].start && row.start < rows[4].start {
+				testing.expect_value(t, row.width, min(30, width))
+			}
+		}
+	}
+	app.width = 50
+	app.raw = true
+	for row in document_rows(&app, &buffer) {
+		testing.expect_value(t, row.width, 20)
+	}
+	testing.expect_value(t, buffer.snapshot.text, source)
 }

@@ -159,18 +159,16 @@ write_row :: proc(output: ^strings.Builder, row: Row, selections: []Sel, osc: bo
 document_view :: proc(app: ^App, output: ^strings.Builder) -> (int, int) {
 	buffer := current(app)
 	snapshot := buffer.snapshot
-	width := document_width(app)
-	left := (app.width - width) / 2
 	rows := document_rows(app, buffer)
 	row, column := cell_at(rows, snapshot.sels[0].cursor)
 	height := max(1, app.height - 1)
 	buffer.top = clamp(buffer.top, max(0, row - height + 1), row)
 	buffer.top = min(buffer.top, max(0, len(rows) - height))
 	for line, y in rows[buffer.top:min(len(rows), buffer.top + height)] {
-		move_to(output, y, left)
+		move_to(output, y, (app.width - line.width) / 2)
 		write_row(output, line, snapshot.sels, app.osc)
 	}
-	return row - buffer.top, left + min(column, width - 1)
+	return row - buffer.top, (app.width - rows[row].width) / 2 + column
 }
 
 review_pane :: proc(app: ^App, output: ^strings.Builder, x, y, width, height: int, right: bool) {

@@ -24,6 +24,7 @@ Cell :: struct {
 Row :: struct {
 	start: int,
 	cells: []Cell,
+	width: int, // Shared wrap width of this block, in terminal columns.
 }
 
 contains_cursor :: proc(cursors: []int, start, end: int) -> bool {
@@ -202,7 +203,7 @@ render_lines :: proc(
 		}
 		// Keep a place for the cursor at logical line ends, including EOF.
 		append(&cells, Cell{start = end, end = line_after(source, end), text = " ", width = 1})
-		append(&lines, Row{start, cells[:]})
+		append(&lines, Row{start, cells[:], 0})
 		if end == len(source) {
 			break
 		}
@@ -218,14 +219,17 @@ layout :: proc(
 	cursors: []int,
 	raw: bool,
 	language := Language.Unknown,
+	terminal_width := 0,
 ) -> []Row {
-	columns := max(1, width)
+	prose_width := max(1, width)
+	available := max(prose_width, terminal_width)
 	lines := render_lines(source, cursors, raw, language)
 	if !raw && language == .Unknown {
-		align_tables(lines, columns)
+		align_tables(lines, available)
 	}
 	rows := [dynamic]Row{}
 	for line in lines {
+		columns := max(prose_width, line.width)
 		first := 0
 		column := 0
 		start := line.start
@@ -237,19 +241,25 @@ layout :: proc(
 				cell.width = 1
 			}
 			if column + cell.width > columns {
-				if index == len(cells) - 1 &&
-				   !contains_cursor(cursors, cell.start, cell.start + 1) {
-					cells = cells[:index]
-					break
+				if index == len(cells) - 1 {
+					if !contains_cursor(cursors, cell.start, cell.start + 1) {
+						cells = cells[:index]
+						break
+					}
+					// The line-end caret can sit in the right margin without
+					// inserting a blank screen row in the middle of a table.
+					if line.width > 0 && columns < available {
+						break
+					}
 				}
-				append(&rows, Row{start, cells[first:index]})
+				append(&rows, Row{start, cells[first:index], columns})
 				first = index
 				start = cell.start
 				column = 0
 			}
 			column += cell.width
 		}
-		append(&rows, Row{start, cells[first:]})
+		append(&rows, Row{start, cells[first:], columns})
 	}
 	return rows[:]
 }
@@ -259,7 +269,7 @@ layout :: proc(
 document_width :: proc(app: ^App) -> int {
 	if app.writing_width == .Centered ||
 	   (app.writing_width == .Insert_Only && app.mode == .Insert) {
-		return max(1, app.width / 3)
+		return max(1, app.width * 2 / 5)
 	}
 	return max(1, app.width)
 }
@@ -271,5 +281,6 @@ document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
 		positions(buffer),
 		app.raw,
 		source_language(buffer),
+		app.width,
 	)
 }

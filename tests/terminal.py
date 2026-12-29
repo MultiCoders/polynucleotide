@@ -103,30 +103,48 @@ class Editor(unittest.TestCase):
     def test_centered_insert(self):
         self.wait_for("Normal")
         self.send(" z")
-        self.wait_for(ESC + b"[1;34H")
+        self.wait_for(ESC + b"[1;31H")
         self.send(":center insert\r")
         self.wait_for(ESC + b"[1;1H")
         self.send("i")
         self.wait_for("Insert")
-        self.wait_for(ESC + b"[1;34H" + ESC + b"[6 q")
+        self.wait_for(ESC + b"[1;31H" + ESC + b"[6 q")
         self.send(ESC)
         self.wait_for("Normal")
         self.wait_for(ESC + b"[1;1H" + ESC + b"[2 q")
         self.finish()
         self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
 
+    def test_table_uses_centered_margins(self):
+        self.finish()
+        source = b"intro\n|" + b"a" * 25 + b"|x|\n|---|---|\n|y|" + b"b" * 22 + b"|\nafter"
+        self.note.write_bytes(source)
+        self.start("--center")
+        self.wait_for(ESC + b"[1;31H")
+        for row in (2, 3, 4):
+            self.wait_for(ESC + f"[{row};26H".encode())
+        self.wait_for(ESC + b"[5;31H")
+        self.send(ESC + b"[Bgl")
+        self.wait_for(ESC + b"[2;76H" + ESC + b"[2 q")
+        self.resize(12, 60)
+        self.wait_for(ESC + b"[2;6H")
+        self.wait_for(ESC + b"[5;19H")
+        self.wait_for(ESC + b"[2;56H" + ESC + b"[2 q")
+        self.finish()
+        self.assertEqual(self.note.read_bytes(), source)
+
     def test_centered_fence_colors(self):
         self.finish()
         source = b"intro\r\n## Heading\r\n```python\r\nreturn 42 # example\r\n```"
         self.note.write_bytes(source)
         self.start("--center", PATH="")
-        self.wait_for(ESC + b"[2;34H")
+        self.wait_for(ESC + b"[2;31H")
         self.wait_for(ESC + b"[38;2;230;152;117m" + ESC + b"[1mHeading")
         self.wait_for(ESC + b"[38;2;230;126;128mreturn")
         self.wait_for(ESC + b"[38;2;214;153;182m42")
         self.wait_for(ESC + b"[38;2;133;146;137m" + ESC + b"[3m# example")
         self.resize(12, 72)
-        self.wait_for(ESC + b"[4;25H")
+        self.wait_for(ESC + b"[4;23H")
         self.finish()
         self.assertEqual(self.note.read_bytes(), source)
 

@@ -31,7 +31,7 @@ Check a box only after implementing and testing it. These items describe the tar
 - [x] Multiple selections, regex search, select and split, add or remove a selection, undo as one transaction.
 - [x] File picker, buffer picker, directory search, jump history and command prompt. Show contextual key hints only when useful. Track missing Helix commands against the upstream keymap before claiming parity.
 - [x] Boxed key hints and searchable pickers over the current document. Preview unsaved buffers when space allows. Keep the terminal font and background with a compact Everforest status line.
-- [x] Center a left-aligned writing column one third of the terminal width. Support a session toggle, startup flag and insert-only option. Match wrapping and movement after a resize.
+- [x] Center a left-aligned writing column at 40% of the terminal width. Support a session toggle, startup flag and insert-only option. Match wrapping and movement after a resize.
 
 ## Markdown presentation
 
@@ -39,7 +39,7 @@ Check a box only after implementing and testing it. These items describe the tar
 - [x] Show link labels without URLs. Reveal syntax for the active element. Enter follows a link. Show the destination before opening an external URL and use OSC 8 where supported.
 - [x] Map displayed cells back to source ranges. Test movement, copying, deletion, search hits and multiple selections across hidden syntax and wrapped lines.
 - [x] Render headings, emphasis, inline code, fenced code, lists, task boxes and quotes. Toggle tasks from the keyboard.
-- [x] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source.
+- [x] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source. Let wide tables expand beyond the centered prose column up to the terminal width.
 - [x] Apply the Helix Everforest Dark palette to Markdown, syntax, selections, overlays and review panes. Keep the document background transparent when the terminal provides transparency.
 - [x] Highlight 17 languages in labeled backtick and tilde fences and by extension in source files. Keep multiline colors through wraps and resizes, preserve unknown blocks literally and leave source bytes unchanged.
 
