@@ -1,5 +1,6 @@
 package main
 
+import "core:os"
 import "core:strings"
 
 Syntax :: enum u8 {
@@ -15,6 +16,18 @@ Syntax :: enum u8 {
 	Member,
 	Punctuation,
 	Escape,
+	Heading1,
+	Heading2,
+	Heading3,
+	Heading4,
+	Heading5,
+	Heading6,
+	List,
+	Checked,
+	Link,
+	URL,
+	Inline_Code,
+	Block_Code,
 }
 
 Language :: enum {
@@ -36,6 +49,10 @@ Language :: enum {
 	TOML,
 	Typst,
 	SQL,
+}
+
+source_language :: proc(buffer: ^Buffer) -> Language {
+	return language_named(os.ext(buffer.disk.path))
 }
 
 language_named :: proc(name: string) -> Language {
@@ -158,8 +175,12 @@ code_words :: proc(language: Language) -> map[string]Syntax {
 		}
 	}
 	base := language
-	if language == .Cpp {base = .C}
-	if language == .TypeScript {base = .JavaScript}
+	if language == .Cpp {
+		base = .C
+	}
+	if language == .TypeScript {
+		base = .JavaScript
+	}
 	if base != language {
 		add(&words, CODE_KEYWORDS[base], .Keyword)
 		add(&words, CODE_TYPES[base], .Type)
@@ -200,21 +221,31 @@ code_word :: proc(
 	after := strings.trim_left(text[end:], " \t")
 	member := start > 0 && text[start - 1] == '.'
 	if language == .TOML || language == .Nix {
-		if strings.has_prefix(after, "=") && !strings.has_prefix(after, "==") {return .Member}
+		if strings.has_prefix(after, "=") && !strings.has_prefix(after, "==") {
+			return .Member
+		}
 	}
-	if language == .YAML && strings.has_prefix(after, ":") {return .Member}
+	if language == .YAML && strings.has_prefix(after, ":") {
+		return .Member
+	}
 	if language == .SQL || language == .VHDL {
 		word = strings.to_lower(word, context.temp_allocator)
 	}
-	if style, ok := words[word]; ok {return style}
+	if style, ok := words[word]; ok {
+		return style
+	}
 	if language == .Odin && strings.has_prefix(after, "::") {
 		value := strings.trim_left(after[2:], " \t")
-		if strings.has_prefix(value, "proc") {return .Function}
+		if strings.has_prefix(value, "proc") {
+			return .Function
+		}
 	}
 	if strings.has_prefix(after, "(") || language == .Rust && strings.has_prefix(after, "!") {
 		return .Function
 	}
-	if member {return .Member}
+	if member {
+		return .Member
+	}
 	if (language in
 		   bit_set[Language]{.Odin, .Cpp, .Rust, .Go, .Java, .Python, .TypeScript, .JavaScript}) &&
 	   word[0] >= 'A' &&
@@ -229,7 +260,9 @@ code_digit :: proc(value: byte) -> bool {
 }
 
 code_letter :: proc(value: byte) -> bool {
-	if value == '_' || value >= 128 {return true}
+	if value == '_' || value >= 128 {
+		return true
+	}
 	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z'
 }
 
@@ -271,7 +304,9 @@ block_comment_end :: proc(text: string, start: int, nested: bool) -> int {
 	for at := start + 2; at + 1 < len(text); at += 1 {
 		if text[at:at + 2] == "*/" {
 			depth -= 1
-			if depth == 0 {return at + 2}
+			if depth == 0 {
+				return at + 2
+			}
 			at += 1
 		} else if nested && text[at:at + 2] == "/*" {
 			depth += 1
@@ -294,7 +329,9 @@ code_comment_end :: proc(text: string, start: int, language: Language) -> int {
 	if hash && text[start] == '#' ||
 	   dash && strings.has_prefix(suffix, "--") ||
 	   !hash && !dash && strings.has_prefix(suffix, "//") {
-		if newline := strings.index_byte(suffix, '\n'); newline >= 0 {return start + newline}
+		if newline := strings.index_byte(suffix, '\n'); newline >= 0 {
+			return start + newline
+		}
 		return len(text)
 	}
 	if (!hash || language == .Nix) && strings.has_prefix(suffix, "/*") {
@@ -306,13 +343,18 @@ code_comment_end :: proc(text: string, start: int, language: Language) -> int {
 code_delimiter :: proc(suffix: string, language: Language) -> string {
 	quote := suffix[0]
 	if quote == '`' {
-		if (language in
-			   bit_set[Language]{.Odin, .Go, .JavaScript, .TypeScript, .Shell}) {return "`"}
+		if (language in bit_set[Language]{.Odin, .Go, .JavaScript, .TypeScript, .Shell}) {
+			return "`"
+		}
 		return ""
 	}
 	if quote == '\'' {
-		if language == .Nix {return strings.has_prefix(suffix, "''") ? "''" : ""}
-		if language == .Typst {return ""}
+		if language == .Nix {
+			return strings.has_prefix(suffix, "''") ? "''" : ""
+		}
+		if language == .Typst {
+			return ""
+		}
 		// Rust lifetimes and VHDL attributes also start with an apostrophe.
 		if (language == .Rust || language == .VHDL) &&
 		   len(suffix) > 1 &&
@@ -351,7 +393,9 @@ code_string :: proc(
 		language == .Nix
 	end := start + len(delimiter)
 	for end < len(text) {
-		if text[end] == '\n' && !multiline {break}
+		if text[end] == '\n' && !multiline {
+			break
+		}
 		if strings.has_prefix(text[end:], delimiter) {
 			end += len(delimiter)
 			break
@@ -375,7 +419,9 @@ code_string :: proc(
 		style = .Member
 	}
 	for &color in colors[start:end] {
-		if color != .Escape {color = style}
+		if color != .Escape {
+			color = style
+		}
 	}
 	return end
 }
@@ -391,7 +437,9 @@ code_token :: proc(
 ) {
 	value := text[start]
 	if value == '#' || value == '/' || value == '-' {
-		if end := code_comment_end(text, start, language); end > start {return end, .Comment}
+		if end := code_comment_end(text, start, language); end > start {
+			return end, .Comment
+		}
 	}
 	if value == '#' && (language == .C || language == .Cpp || language == .Odin) ||
 	   value == '@' && (language == .Python || language == .Java || language == .Odin) {
@@ -405,13 +453,19 @@ code_token :: proc(
 			return start + 2, .Punctuation
 		}
 	}
-	if code_digit(value) {return code_number_end(text, start), .Number}
+	if code_digit(value) {
+		return code_number_end(text, start), .Number
+	}
 	if code_letter(value) {
 		end := code_identifier_end(text, language, start)
 		return end, code_word(text, language, start, end, words)
 	}
-	if strings.index_byte("+-*/%&|^~!=<>?$#", value) >= 0 {return start + 1, .Operator}
-	if strings.index_byte(",;.:", value) >= 0 {return start + 1, .Punctuation}
+	if strings.index_byte("+-*/%&|^~!=<>?$#", value) >= 0 {
+		return start + 1, .Operator
+	}
+	if strings.index_byte(",;.:", value) >= 0 {
+		return start + 1, .Punctuation
+	}
 	return start + 1, .Plain
 }
 
@@ -419,7 +473,9 @@ code_token :: proc(
 // scrolling cannot reset an open comment or string. Offsets are source bytes.
 highlight_code :: proc(text: string, language: Language) -> []Syntax {
 	colors := make([]Syntax, len(text))
-	if language == .Unknown || len(text) == 0 {return colors}
+	if language == .Unknown || len(text) == 0 {
+		return colors
+	}
 	words := code_words(language)
 	defer delete(words)
 	for start := 0; start < len(text); {
@@ -430,7 +486,9 @@ highlight_code :: proc(text: string, language: Language) -> []Syntax {
 			}
 		}
 		end, style := code_token(text, start, language, words)
-		for &color in colors[start:end] {color = style}
+		for &color in colors[start:end] {
+			color = style
+		}
 		start = end
 	}
 	return colors

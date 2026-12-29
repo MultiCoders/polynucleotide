@@ -40,6 +40,8 @@ Check a box only after implementing and testing it. These items describe the tar
 - [x] Map displayed cells back to source ranges. Test movement, copying, deletion, search hits and multiple selections across hidden syntax and wrapped lines.
 - [x] Render headings, emphasis, inline code, fenced code, lists, task boxes and quotes. Toggle tasks from the keyboard.
 - [x] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source.
+- [x] Apply the Helix Everforest Dark palette to Markdown, syntax, selections, overlays and review panes. Keep the document background transparent when the terminal provides transparency.
+- [x] Highlight 17 languages in labeled backtick and tilde fences and by extension in source files. Keep multiline colors through wraps and resizes, preserve unknown blocks literally and leave source bytes unchanged.
 
 ## Notes and categories
 

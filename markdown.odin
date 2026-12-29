@@ -29,14 +29,14 @@ Mark :: struct {
 		Wiki,
 		Link,
 	},
-	target:                     string,
+	value:                      string, // Link destination or opening fence info.
 }
 
 parse_links :: proc(source: string) -> []Link {
 	links := [dynamic]Link{}
 	for mark in markdown(source) {
 		if mark.kind == .Link || mark.kind == .Wiki {
-			append(&links, Link{mark.start, mark.end, mark.target, mark.kind == .Wiki})
+			append(&links, Link{mark.start, mark.end, mark.value, mark.kind == .Wiki})
 		}
 	}
 	return links[:]
@@ -79,7 +79,7 @@ markdown :: proc(source: string) -> []Mark {
 			after := run_end(line, at)
 			if after - at >= 3 {
 				fence = line[at:after]
-				append(&marks, Mark{start, end, start, end, .Fence, ""})
+				append(&marks, Mark{start, end, start, end, .Fence, line[after:]})
 				continue
 			}
 		}

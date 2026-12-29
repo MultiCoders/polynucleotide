@@ -36,9 +36,9 @@ class Editor(unittest.TestCase):
         self.resize(24, 100)
         self.start()
 
-    def start(self, **environment):
+    def start(self, *options, **environment):
         self.process = subprocess.Popen(
-            [EDITOR, self.note], stdin=self.slave, stdout=self.slave,
+            [EDITOR, *options, self.note], stdin=self.slave, stdout=self.slave,
             stderr=self.slave, cwd=self.root,
             env=dict(os.environ, XDG_STATE_HOME=str(self.state), TERM="xterm-kitty", **environment),
         )
@@ -114,6 +114,21 @@ class Editor(unittest.TestCase):
         self.wait_for(ESC + b"[1;1H" + ESC + b"[2 q")
         self.finish()
         self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
+    def test_centered_fence_colors(self):
+        self.finish()
+        source = b"intro\r\n## Heading\r\n```python\r\nreturn 42 # example\r\n```"
+        self.note.write_bytes(source)
+        self.start("--center", PATH="")
+        self.wait_for(ESC + b"[2;34H")
+        self.wait_for(ESC + b"[38;2;230;152;117m" + ESC + b"[1mHeading")
+        self.wait_for(ESC + b"[38;2;230;126;128mreturn")
+        self.wait_for(ESC + b"[38;2;214;153;182m42")
+        self.wait_for(ESC + b"[38;2;133;146;137m" + ESC + b"[3m# example")
+        self.resize(12, 72)
+        self.wait_for(ESC + b"[4;25H")
+        self.finish()
+        self.assertEqual(self.note.read_bytes(), source)
 
     def test_external_link_with_mock_opener(self):
         self.finish()
@@ -291,7 +306,7 @@ class Editor(unittest.TestCase):
         output, display = pty.openpty()
         self.addCleanup(os.close, display)
         process = subprocess.Popen(
-            [EDITOR, self.note], stdin=self.slave, stdout=display, stderr=self.slave,
+            [EDITOR, *options, self.note], stdin=self.slave, stdout=display, stderr=self.slave,
             env=dict(os.environ, XDG_STATE_HOME=str(self.state)),
         )
         self.addCleanup(self.cleanup_process, process)

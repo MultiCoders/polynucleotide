@@ -17,6 +17,7 @@ Cell :: struct {
 	width:      int, // Terminal columns.
 	text, url:  string,
 	style:      bit_set[Style],
+	syntax:     Syntax,
 	divider:    bool,
 }
 
@@ -48,7 +49,15 @@ decorate :: proc(cell: ^Cell, visible: Visible_Mark) {
 		return
 	}
 	switch mark.kind {
-	case .Heading, .Strong:
+	case .Heading:
+		if cell.start < mark.content_start {
+			cell.style += {.Dim}
+		} else {
+			depth := mark.content_start - mark.start - 1
+			cell.syntax = Syntax(int(Syntax.Heading1) + depth - 1)
+			cell.style += {.Bold}
+		}
+	case .Strong:
 		cell.style += {.Bold}
 	case .Emphasis:
 		cell.style += {.Italic}
@@ -56,15 +65,20 @@ decorate :: proc(cell: ^Cell, visible: Visible_Mark) {
 		cell.style += {.Dim}
 	case .Code:
 		cell.style += {.Code}
+		cell.syntax = mark.content_start == mark.start ? .Block_Code : .Inline_Code
 		cell.divider = false
 	case .Escape:
 		cell.divider = false
 	case .Link, .Wiki:
-		cell.style += {.Underline}
+		cell.syntax = .Link
+		if cell.start >= mark.content_end || cell.start < mark.content_start {
+			cell.syntax = .URL
+			cell.style += {.Underline}
+		}
 		cell.divider = false
-		if strings.has_prefix(mark.target, "https://") ||
-		   strings.has_prefix(mark.target, "http://") {
-			cell.url = mark.target
+		if strings.has_prefix(mark.value, "https://") ||
+		   strings.has_prefix(mark.value, "http://") {
+			cell.url = mark.value
 		}
 	case .Quote:
 		cell.style += {.Dim}
@@ -72,12 +86,15 @@ decorate :: proc(cell: ^Cell, visible: Visible_Mark) {
 			cell.text = "│"
 		}
 	case .Number:
+		cell.syntax = .List
 		cell.style += {.Bold}
 	case .Bullet:
+		cell.syntax = .List
 		if !visible.reveal {
 			cell.text = "•"
 		}
 	case .Checked, .Unchecked:
+		cell.syntax = mark.kind == .Checked ? .Checked : .List
 		if !visible.reveal {
 			cell.text = mark.kind == .Checked ? "☑" : "☐"
 			cell.end = mark.end
@@ -105,9 +122,35 @@ display_text :: proc(text: string) -> string {
 	return text
 }
 
-render_lines :: proc(source: string, cursors: []int, raw: bool) -> []Row {
+// The Markdown parser has already located the matching fence, including
+// the case where the author has not typed a closing delimiter yet.
+fence_syntax :: proc(source: string, start: int, remaining: []Mark, info: string) -> []Syntax {
+	language := language_named(info)
+	if language == .Unknown {
+		return nil
+	}
+	end := len(source)
+	for mark in remaining {
+		if mark.kind == .Fence {
+			end = mark.start
+			break
+		}
+	}
+	return highlight_code(source[start:end], language)
+}
+
+render_lines :: proc(
+	source: string,
+	cursors: []int,
+	raw: bool,
+	language := Language.Unknown,
+) -> []Row {
 	marks: []Mark
-	if !raw {
+	colors: []Syntax
+	code_start := 0
+	if language != .Unknown {
+		colors = highlight_code(source, language)
+	} else if !raw {
 		marks = markdown(source)
 	}
 	active := [dynamic]Visible_Mark{}
@@ -123,6 +166,10 @@ render_lines :: proc(source: string, cursors: []int, raw: bool) -> []Row {
 			for len(marks) > 0 && marks[0].start <= at {
 				mark := marks[0]
 				marks = marks[1:]
+				if mark.kind == .Fence {
+					code_start = line_after(source, mark.start)
+					colors = fence_syntax(source, code_start, marks, mark.value)
+				}
 				if mark.end > at {
 					append(
 						&active,
@@ -140,6 +187,12 @@ render_lines :: proc(source: string, cursors: []int, raw: bool) -> []Row {
 			}
 			for visible in active {
 				decorate(&cell, visible)
+			}
+			if offset := at - code_start; offset >= 0 && offset < len(colors) {
+				cell.syntax = colors[offset]
+				if cell.syntax == .Comment {
+					cell.style += {.Italic}
+				}
 			}
 			if cell.text != "" {
 				cell.width = grapheme_width(cell.text)
@@ -159,10 +212,16 @@ render_lines :: proc(source: string, cursors: []int, raw: bool) -> []Row {
 
 // Rows, links and cells live in the caller's frame arena. Most displayed
 // text borrows the snapshot, which the editor keeps alive while drawing.
-layout :: proc(source: string, width: int, cursors: []int, raw: bool) -> []Row {
+layout :: proc(
+	source: string,
+	width: int,
+	cursors: []int,
+	raw: bool,
+	language := Language.Unknown,
+) -> []Row {
 	columns := max(1, width)
-	lines := render_lines(source, cursors, raw)
-	if !raw {
+	lines := render_lines(source, cursors, raw, language)
+	if !raw && language == .Unknown {
 		align_tables(lines, columns)
 	}
 	rows := [dynamic]Row{}
@@ -206,5 +265,11 @@ document_width :: proc(app: ^App) -> int {
 }
 
 document_rows :: proc(app: ^App, buffer: ^Buffer) -> []Row {
-	return layout(buffer.snapshot.text, document_width(app), positions(buffer), app.raw)
+	return layout(
+		buffer.snapshot.text,
+		document_width(app),
+		positions(buffer),
+		app.raw,
+		source_language(buffer),
+	)
 }

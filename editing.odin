@@ -427,6 +427,10 @@ yank :: proc(app: ^App) {
 
 toggle_task :: proc(app: ^App) {
 	buffer := current(app)
+	if source_language(buffer) != .Unknown {
+		say(app, "Task toggling requires Markdown")
+		return
+	}
 	source := buffer.snapshot.text
 	edits := [dynamic]Edit{}
 	blocks := line_blocks(buffer.snapshot)

@@ -118,6 +118,7 @@ draw_status :: proc(app: ^App, text: string) {
 write_row :: proc(output: ^strings.Builder, row: Row, selections: []Sel, osc: bool) {
 	selections := selections
 	url := ""
+	foreground := ""
 	style: bit_set[Style]
 	selected := false
 	for cell in row.cells {
@@ -129,25 +130,23 @@ write_row :: proc(output: ^strings.Builder, row: Row, selections: []Sel, osc: bo
 			url = cell.url
 			fmt.sbprintf(output, "\x1b]8;;%s\x1b\\", url)
 		}
-		if style != cell.style || selected != highlight {
-			style, selected = cell.style, highlight
-			strings.write_string(output, "\x1b[0")
+		color := .Dim in cell.style ? GREY1 : FOREGROUND[cell.syntax]
+		if foreground != color || style != cell.style || selected != highlight {
+			foreground, style, selected = color, cell.style, highlight
+			strings.write_string(output, RESET)
+			strings.write_string(output, color)
 			if .Bold in style {
-				strings.write_string(output, ";1")
-			}
-			if .Dim in style || .Code in style {
-				strings.write_string(output, ";2")
+				strings.write_string(output, "\x1b[1m")
 			}
 			if .Italic in style {
-				strings.write_string(output, ";3")
+				strings.write_string(output, "\x1b[3m")
 			}
 			if .Underline in style {
-				strings.write_string(output, ";4")
+				strings.write_string(output, "\x1b[4m")
 			}
 			if selected {
-				strings.write_string(output, ";7")
+				strings.write_string(output, BG_STATUS)
 			}
-			strings.write_byte(output, 'm')
 		}
 		strings.write_string(output, cell.text)
 	}

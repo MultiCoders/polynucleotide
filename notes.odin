@@ -250,6 +250,10 @@ show_choices :: proc(app: ^App, choices: []Choice, title: string) {
 }
 
 follow :: proc(app: ^App) {
+	if source_language(app.buffer) != .Unknown {
+		say(app, "Link navigation requires Markdown")
+		return
+	}
 	snapshot := app.buffer.snapshot
 	cursor := snapshot.sels[0].cursor
 	for link in parse_links(snapshot.text) {

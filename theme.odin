@@ -23,3 +23,31 @@ BG_INSERT :: "\x1b[48;2;211;198;170m"
 BG_SELECT :: "\x1b[48;2;127;187;179m"
 BG_REMOVED :: "\x1b[48;2;81;64;69m"
 BG_ADDED :: "\x1b[48;2;66;80;71m"
+
+@(private, rodata)
+FOREGROUND := [Syntax]string {
+	.Plain       = FG,
+	.Keyword     = RED,
+	.Operator    = ORANGE,
+	.Type        = YELLOW,
+	.Number      = PURPLE,
+	.String      = AQUA,
+	.Comment     = GREY1,
+	.Function    = GREEN,
+	.Directive   = PURPLE,
+	.Member      = BLUE,
+	.Punctuation = GREY1,
+	.Escape      = GREEN,
+	.Heading1    = RED,
+	.Heading2    = ORANGE,
+	.Heading3    = YELLOW,
+	.Heading4    = GREEN,
+	.Heading5    = BLUE,
+	.Heading6    = PURPLE,
+	.List        = RED,
+	.Checked     = GREEN,
+	.Link        = PURPLE,
+	.URL         = BLUE,
+	.Inline_Code = GREEN,
+	.Block_Code  = AQUA,
+}
