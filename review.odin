@@ -145,7 +145,10 @@ save :: proc(app: ^App, buffer: ^Buffer, manual: bool) -> bool {
 idle :: proc(app: ^App) -> (updated: bool) {
 	for buffer in app.buffers {
 		elapsed := time.tick_since(buffer.edited)
-		if buffer.journal && elapsed >= 300 * time.Millisecond {
+		// Even continuous typing should leave a recent crash snapshot.
+		if buffer.journal &&
+		   (elapsed >= 300 * time.Millisecond ||
+				   time.tick_since(buffer.journal_started) >= 2 * time.Second) {
 			persist(app, buffer)
 			updated = true
 		}

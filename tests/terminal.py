@@ -104,6 +104,30 @@ class Editor(unittest.TestCase):
         self.assertEqual(capture.read_text(), repr([url]))
         self.finish()
 
+    def test_refuse_opener_from_working_directory(self):
+        self.finish()
+        self.note.write_text("[read](https://example.org)")
+        local = self.root / "xdg-open"
+        local.write_text(f"#!{sys.executable}\nopen('unsafe', 'w').close()\n")
+        local.chmod(0o700)
+        self.start(PATH=".")
+        self.send("\ry")
+        self.wait_for("xdg-open unavailable")
+        self.assertFalse((self.root / "unsafe").exists())
+        self.finish()
+
+    def test_discard_keeps_previously_saved_undo(self):
+        self.send("iX\x1b:w\r")
+        self.wait_for("Saved")
+        self.send("iY\x1b")
+        self.wait_for("modified")
+        self.finish(":q!\r")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
+        self.start()
+        self.wait_for("Normal")
+        self.finish("u:wq\r")
+        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
     def test_paste_resize_and_discard(self):
         self.wait_for("Normal")
         self.resize(5, 6)
@@ -188,6 +212,17 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.note.read_text(), "external")
         self.finish(":wq\r")
         self.assertEqual(self.note.read_bytes(), b"XYfirst  \r\nlast")
+
+    def test_continuous_typing_still_journals(self):
+        self.send("i")
+        deadline = time.monotonic() + 3.5
+        while not list(self.state.rglob("*.undo")):
+            self.assertLess(time.monotonic(), deadline)
+            self.send("x")
+            self.wait_for("modified")
+            time.sleep(0.08)
+        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+        self.finish("\x1b:q!\r")
 
     def test_crash_recovery_and_stale_history(self):
         self.send("iunsaved \x1b")

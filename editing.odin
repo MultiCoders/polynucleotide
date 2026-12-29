@@ -357,13 +357,13 @@ search :: proc(app: ^App, operation, pattern: string) {
 			}
 			at := start
 			for hit in hits {
-				start, end := start + hit.anchor, start + hit.cursor
+				hit_start, hit_end := start + hit.anchor, start + hit.cursor
 				if operation == "s" {
-					append(&sels, Sel{start, end})
-				} else if start > at {
-					append(&sels, Sel{at, prev_char(source, start)})
+					append(&sels, Sel{hit_start, hit_end})
+				} else if hit_start > at {
+					append(&sels, Sel{at, prev_char(source, hit_start)})
 				}
-				at = next_char(source, end)
+				at = next_char(source, hit_end)
 			}
 			if operation == "S" && at < end {
 				append(&sels, Sel{at, prev_char(source, end)})

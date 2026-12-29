@@ -18,7 +18,10 @@ edit_transactions :: proc(t: ^testing.T) {
 	init_buf(&buffer, "one  \r\ntwo")
 	app := App {
 		buffer = &buffer,
+		watch  = -1,
 	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
 	keys(&app, "v", "right", "right", "alt-;", "a", "!", "enter", "👋", "esc")
 	testing.expect_value(t, buffer.snapshot.text, "one!\r\n👋  \r\ntwo")
 	keys(&app, "u")
@@ -45,7 +48,10 @@ selection_commands :: proc(t: ^testing.T) {
 	init_buf(&buffer, "(red) blue red")
 	app := App {
 		buffer = &buffer,
+		watch  = -1,
 	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
 	keys(&app, "m", "m")
 	testing.expect_value(t, buffer.snapshot.sels[0].cursor, 4)
 	keys(&app, "m", "i", "(", "\"", "z", "y", "g", "e", "\"", "z", "P")
@@ -77,7 +83,10 @@ counted_motions :: proc(t: ^testing.T) {
 		buffer = &buffer,
 		width  = 40,
 		height = 10,
+		watch  = -1,
 	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
 	keys(&app, "w", "y")
 	testing.expect_value(t, app.registers[0], "one ")
 	keys(&app, "w", "y")

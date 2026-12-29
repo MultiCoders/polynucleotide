@@ -45,7 +45,21 @@ destroy_app :: proc(app: ^App) {
 	for value in app.registers {
 		delete(value, heap())
 	}
-	for value in ([]string{app.query, app.prompt, app.prefix, app.message, app.search, app.last_action, app.last_insert, app.typing, app.confirm, app.destination, app.heading, app.approved_path}) {
+	owned := []string {
+		app.query,
+		app.prompt,
+		app.prefix,
+		app.message,
+		app.search,
+		app.last_action,
+		app.last_insert,
+		app.typing,
+		app.confirm,
+		app.destination,
+		app.heading,
+		app.approved_path,
+	}
+	for value in owned {
 		delete(value, heap())
 	}
 	virtual.arena_destroy(&app.review_mem)
@@ -76,7 +90,7 @@ run_editor :: proc(args: []string) -> string {
 			file = args[i]
 		}
 	}
-	if root == "" && os.is_directory(file) && file != "" {
+	if root == "" && file != "" && os.is_directory(file) {
 		root, file = file, ""
 	}
 	if root == "" {

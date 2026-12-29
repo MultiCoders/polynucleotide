@@ -44,7 +44,7 @@ Buffer :: struct {
 	top:                          int,
 	conflict, paused, recovering: bool,
 	journal, failed:              bool,
-	edited:                       time.Tick,
+	edited, journal_started:      time.Tick,
 }
 
 Review :: struct {
@@ -149,6 +149,9 @@ set_disk :: proc(buffer: ^Buffer, disk: Disk) {
 
 touch :: proc(buffer: ^Buffer) {
 	buffer.edited = time.tick_now()
+	if !buffer.journal {
+		buffer.journal_started = buffer.edited
+	}
 	buffer.journal = true
 	buffer.failed = false
 }

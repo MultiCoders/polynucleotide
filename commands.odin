@@ -4,6 +4,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
+import "core:sys/linux"
 import "core:time"
 import "core:unicode"
 
@@ -25,9 +26,15 @@ quit_editor :: proc(app: ^App, discard: bool) {
 		}
 		// An intentional discard must not reappear as a crash on next launch.
 		if buffer.recovery_checksum != {} {
-			put(&buffer.snapshot.text, buffer.disk.text)
-			point(buffer, 0)
-			clear_stack(&buffer.past)
+			// Rewind to the last saved snapshot, retaining earlier undo steps.
+			// If that snapshot aged out, fall back to the synchronized base.
+			for len(buffer.past) > 0 && buffer.snapshot.text != buffer.disk.text {
+				undo(buffer, false)
+			}
+			if buffer.snapshot.text != buffer.disk.text {
+				put(&buffer.snapshot.text, buffer.disk.text)
+				point(buffer, 0)
+			}
 			clear_stack(&buffer.future)
 			buffer.paused = false
 			buffer.journal = true
@@ -159,8 +166,23 @@ open_url :: proc(app: ^App) {
 			return
 		}
 	}
-	// A separate argv entry keeps the destination out of shell syntax.
-	child, err := os.process_start({command = []string{"xdg-open", app.destination}})
+	// Odin's bare executable lookup can fall back to the working directory.
+	// Never run an untrusted file named xdg-open from the notes directory.
+	executable: string
+	for directory in strings.split(os.get_env("PATH", context.allocator), ":") {
+		if os.is_absolute_path(directory) {
+			candidate := cat(directory, "/xdg-open")
+			if linux.access(strings.clone_to_cstring(candidate), linux.X_OK) == nil {
+				executable = candidate
+				break
+			}
+		}
+	}
+	if executable == "" {
+		say(app, "xdg-open unavailable")
+		return
+	}
+	child, err := os.process_start({command = []string{executable, app.destination}})
 	if err == nil {
 		state, wait_error := os.process_wait(child)
 		if wait_error == nil && state.exit_code == 0 {

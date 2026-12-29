@@ -14,7 +14,10 @@ edit_wrapped_links :: proc(t: ^testing.T) {
 	app := App {
 		buffer = &buffer,
 		width  = 4,
+		watch  = -1,
 	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
 
 	// Row one displays a, a two-column grapheme and the label x. Extending
 	// down to c must include all the concealed syntax when copied.
@@ -52,7 +55,10 @@ task_edits_skip_literals :: proc(t: ^testing.T) {
 	init_buf(&buffer, source)
 	app := App {
 		buffer = &buffer,
+		watch  = -1,
 	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
 	keys(&app, "%", " ", "x")
 	testing.expect_value(
 		t,

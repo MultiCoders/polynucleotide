@@ -2,7 +2,6 @@ package main
 
 import "base:intrinsics"
 import "core:mem/virtual"
-import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:time"
@@ -46,7 +45,7 @@ resize_terminal :: proc(app: ^App) -> bool {
 
 terminal :: proc(app: ^App) -> string {
 	original: posix.termios
-	if posix.tcgetattr(0, &original) != {} || !resize_terminal(app) {
+	if posix.tcgetattr(0, &original) != .OK || !resize_terminal(app) {
 		return "Run Polynucleotide in an interactive terminal"
 	}
 	for signal in ([5]linux.Signal{.SIGTERM, .SIGHUP, .SIGINT, .SIGQUIT, .SIGPIPE}) {
@@ -62,7 +61,7 @@ terminal :: proc(app: ^App) -> string {
 	raw.c_oflag -= {.OPOST}
 	raw.c_cc[.VMIN] = 1
 	raw.c_cc[.VTIME] = 0
-	if posix.tcsetattr(0, .TCSANOW, &raw) != {} {
+	if posix.tcsetattr(0, .TCSANOW, &raw) != .OK {
 		return "Cannot set terminal input mode"
 	}
 	defer posix.tcsetattr(0, .TCSANOW, &original)
