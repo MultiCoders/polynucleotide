@@ -63,15 +63,17 @@ word :: proc(source: string, at: int, key: string) -> int {
 		for cursor > 0 && kind(source, cursor) == 0 {
 			cursor = prev_char(source, cursor)
 		}
-		for cursor > 0 &&
-		    kind(source, cursor) ==
-			    kind(source, prev_char(source, cursor)) {cursor = prev_char(source, cursor)}
+		category := kind(source, cursor)
+		for cursor > 0 && kind(source, prev_char(source, cursor)) == category {
+			cursor = prev_char(source, cursor)
+		}
 		return cursor
 	}
 	if key == "w" {
 		category := kind(source, cursor)
-		for cursor < len(source) &&
-		    kind(source, cursor) == category {cursor = next_char(source, cursor)}
+		for cursor < len(source) && kind(source, cursor) == category {
+			cursor = next_char(source, cursor)
+		}
 	} else {
 		cursor = next_char(source, cursor)
 	}
@@ -116,8 +118,9 @@ object :: proc(source: string, selection: Sel, key: string, around: bool) -> Sel
 	start, end := selection.cursor, selection.cursor
 	if key == "w" {
 		category := kind(source, start)
-		for start > 0 &&
-		    kind(source, prev_char(source, start)) == category {start = prev_char(source, start)}
+		for start > 0 && kind(source, prev_char(source, start)) == category {
+			start = prev_char(source, start)
+		}
 		for end < len(source) && kind(source, end) == category {
 			end = next_char(source, end)
 		}
@@ -132,7 +135,9 @@ object :: proc(source: string, selection: Sel, key: string, around: bool) -> Sel
 		return selection
 	}
 	if strings.contains("\"'\x60", key) {
-		if start < len(source) && source[start] == key[0] {end += 1} else {
+		if start < len(source) && source[start] == key[0] {
+			end += 1
+		} else {
 			start = strings.last_index_byte(source[:start], key[0])
 			if start < 0 {
 				return selection
@@ -172,30 +177,120 @@ object :: proc(source: string, selection: Sel, key: string, around: bool) -> Sel
 	return {start, end}
 }
 
+// Find the counted occurrence first. Stopping short after each step of a
+// till motion would repeatedly find the same delimiter.
+find_character :: proc(
+	source: string,
+	start: int,
+	key, argument: string,
+	count: int,
+) -> (
+	int,
+	bool,
+) {
+	forward := key == "f" || key == "t"
+	remaining := count
+	cursor := start
+	for {
+		candidate := forward ? next_char(source, cursor) : prev_char(source, cursor)
+		if candidate == cursor || candidate == len(source) {
+			return start, false
+		}
+		cursor = candidate
+		if !strings.has_prefix(source[cursor:], argument) {
+			continue
+		}
+		remaining -= 1
+		if remaining == 0 {
+			if key == "t" {
+				cursor = prev_char(source, cursor)
+			}
+			if key == "T" {
+				cursor = next_char(source, cursor)
+			}
+			return cursor, true
+		}
+	}
+}
+
+line_selection :: proc(source: string, selection: Sel, count: int, extend: bool) -> Sel {
+	anchor := selection.anchor
+	cursor := selection.cursor
+	start := line_start(source, cursor)
+	if !extend {
+		anchor = min(start, selection_start(selection))
+	}
+	after := line_after(source, cursor)
+	selected :=
+		selection.anchor <= start &&
+		selection.anchor != cursor &&
+		cursor == prev_char(source, after)
+	extra := selected ? count : count - 1
+	for _ in 0 ..< extra {
+		if after == len(source) {
+			break
+		}
+		after = line_after(source, after)
+	}
+	return {anchor, max(start, prev_char(source, after))}
+}
+
 motion :: proc(app: ^App, key: string, count: int, argument := "") {
 	buffer := current(app)
 	source := buffer.snapshot.text
 	rows: []Row
-	if key == "up" || key == "down" || key == "C" || key == "pageup" || key == "pagedown" {
+	switch key {
+	case "up", "down", "C", "pageup", "pagedown":
 		rows = layout(source, app.width, positions(buffer), app.raw)
 	}
 	result := [dynamic]Sel{}
 	for selection in buffer.snapshot.sels {
 		cursor := selection.cursor
-		anchor := selection.anchor
-		extend := app.mode == .Select
-		if key == "C" {
-			append(&result, selection)
-		}
-		for step in 0 ..< count {
-			old := cursor
-			switch key {
-			case "left":
-				cursor = prev_char(source, cursor)
-			case "right":
+		anchor := app.mode == .Select ? selection.anchor : cursor
+		switch key {
+		case "x":
+			append(&result, line_selection(source, selection, count, app.mode == .Select))
+			continue
+		case "f", "F", "t", "T":
+			found: bool
+			cursor, found = find_character(source, cursor, key, argument, count)
+			if !found {
+				append(&result, selection)
+				continue
+			}
+		case "w", "e", "b":
+			if key == "w" && selection.anchor < cursor {
 				cursor = next_char(source, cursor)
-			case "up", "down", "C", "pageup", "pagedown":
-				delta := key == "up" || key == "pageup" ? -1 : 1
+				if app.mode != .Select {
+					anchor = cursor
+				}
+			}
+			for _ in 0 ..< count {
+				next := word(source, cursor, key)
+				if next == cursor {
+					break
+				}
+				cursor = next
+			}
+			if key == "w" && cursor > anchor {
+				cursor = prev_char(source, cursor)
+			}
+		case "C":
+			append(&result, selection)
+			anchor = vertical(rows, selection.anchor, count)
+			cursor = vertical(rows, cursor, count)
+		case:
+			switch key {
+			case "left", "right":
+				for _ in 0 ..< count {
+					next := key == "left" ? prev_char(source, cursor) : next_char(source, cursor)
+					if next == cursor {
+						break
+					}
+					cursor = next
+				}
+			case "up", "down", "pageup", "pagedown":
+				delta := key == "up" || key == "pageup" ? -count : count
 				if strings.has_prefix(key, "page") {
 					delta *= max(1, app.height - 2)
 				}
@@ -204,64 +299,24 @@ motion :: proc(app: ^App, key: string, count: int, argument := "") {
 				cursor = line_start(source, cursor)
 			case "end", "gl":
 				cursor = line_end(source, cursor)
-			case "gg":
+			case "gg", "G":
 				cursor = 0
+				for _ in 1 ..< count {
+					if cursor == len(source) {
+						break
+					}
+					cursor = line_after(source, cursor)
+				}
 			case "ge":
 				cursor = len(source)
 			case "mm":
 				cursor = pair(source, cursor)
-			case "w", "b", "e":
-				cursor = word(source, cursor, key)
-				if !extend {
-					anchor = old
-					extend = true
-				}
-			case "x":
-				if !extend {
-					anchor = line_start(source, cursor)
-					extend = true
-				}
-				if cursor == prev_char(source, line_after(source, cursor)) &&
-				   (selection.anchor != selection.cursor || step > 0) {
-					cursor = next_char(source, cursor)
-				}
-				cursor = max(
-					line_start(source, cursor),
-					prev_char(source, line_after(source, cursor)),
-				)
-			case "f", "F", "t", "T":
-				forward := key == "f" || key == "t"
-				candidate := forward ? next_char(source, cursor) : prev_char(source, cursor)
-				for candidate != cursor && candidate < len(source) {
-					if strings.has_prefix(source[candidate:], argument) {
-						cursor = candidate
-						if key == "t" {
-							cursor = prev_char(source, candidate)
-						}
-						if key == "T" {
-							cursor = next_char(source, candidate)
-						}
-						if !extend {
-							anchor = old
-							extend = true
-						}
-						break
-					}
-					if !forward && candidate == 0 {
-						break
-					}
-					candidate =
-						forward ? next_char(source, candidate) : prev_char(source, candidate)
-				}
 			}
-			if old == cursor && key != "x" {
-				break
+			if app.mode != .Select {
+				anchor = cursor
 			}
 		}
-		if key == "w" && cursor > selection.cursor {
-			cursor = prev_char(source, cursor)
-		}
-		append(&result, Sel{extend ? anchor : cursor, cursor})
+		append(&result, Sel{anchor, cursor})
 	}
 	select_all(buffer, result[:])
 }
@@ -275,14 +330,11 @@ matches :: proc(source, pattern: string) -> ([]Sel, bool) {
 		return nil, false
 	}
 	result := [dynamic]Sel{}
-	for capture, match_index in regex.match_iterator(&iterator) {
+	for capture in regex.match_iterator(&iterator) {
 		if len(capture.pos) == 0 {
 			break
 		}
 		start, end := capture.pos[0][0], capture.pos[0][1]
-		if match_index > len(source) + 1 {
-			break
-		}
 		if end > start && start >= 0 && end <= len(source) {
 			append(&result, Sel{boundary(source, start), boundary(source, end - 1)})
 		}
@@ -313,7 +365,9 @@ search :: proc(app: ^App, operation, pattern: string) {
 				}
 				at = next_char(source, end)
 			}
-			if operation == "S" && at < end {append(&sels, Sel{at, prev_char(source, end)})}
+			if operation == "S" && at < end {
+				append(&sels, Sel{at, prev_char(source, end)})
+			}
 		}
 		if len(sels) == 0 {
 			say(app, "No matches")
@@ -563,7 +617,8 @@ edit_key :: proc(app: ^App, key: string, paste := false) {
 	     "e",
 	     "b",
 	     "x",
-	     "C":
+	     "C",
+	     "G":
 		motion(app, key, count)
 	case "v":
 		app.mode = app.mode == .Select ? .Normal : .Select
@@ -579,12 +634,15 @@ edit_key :: proc(app: ^App, key: string, paste := false) {
 		app.mode = .Normal
 		say(app, "Yanked")
 	case "p", "P":
-		modify(app, key, app.registers[app.register_index])
+		put(&app.last_insert, app.registers[app.register_index])
+		modify(app, key, app.last_insert)
 		app.register_index = 0
 		put(&app.last_action, key)
 	case ".":
 		action := strings.clone(app.last_action)
-		if action == "d" || action == "p" || action == "P" {
+		if action == "p" || action == "P" {
+			modify(app, action, app.last_insert)
+		} else if action == "d" {
 			edit_key(app, action)
 		} else if action != "" {
 			start_insert(app, action)

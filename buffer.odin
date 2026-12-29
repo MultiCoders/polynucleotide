@@ -191,21 +191,14 @@ selection_start :: proc(selection: Sel) -> int {
 selection_end :: proc(selection: Sel) -> int {
 	return max(selection.anchor, selection.cursor)
 }
+
 // Clamp to the start of a grapheme, including a two-byte CRLF.
 boundary :: proc(source: string, cursor: int) -> int {
 	at := clamp(cursor, 0, len(source))
 	if at == len(source) {
 		return at
 	}
-	start := strings.last_index_byte(source[:at], '\n') + 1
-	for start < at {
-		next_offset := next_char(source, start)
-		if next_offset > at {
-			break
-		}
-		start = next_offset
-	}
-	return start
+	return prev_char(source, at + 1)
 }
 
 select_all :: proc(buffer: ^Buffer, items: []Sel) {
@@ -236,8 +229,8 @@ select_all :: proc(buffer: ^Buffer, items: []Sel) {
 }
 
 point :: proc(buffer: ^Buffer, cursor: int) {
-	q := boundary(buffer.snapshot.text, cursor)
-	select_all(buffer, []Sel{{q, q}})
+	position := boundary(buffer.snapshot.text, cursor)
+	select_all(buffer, []Sel{{position, position}})
 }
 
 replace_doc :: proc(app: ^App, text: string) {
@@ -247,10 +240,12 @@ replace_doc :: proc(app: ^App, text: string) {
 	put(&buffer.snapshot.text, text)
 	point(buffer, cursor)
 }
+
 Edit :: struct {
 	start, end_exclusive: int,
 	value:                string,
 }
+
 // Apply a batch against the same source, then translate each caret once.
 apply_edits :: proc(app: ^App, edits: []Edit) {
 	if len(edits) == 0 {
@@ -262,8 +257,11 @@ apply_edits :: proc(app: ^App, edits: []Edit) {
 	points := [dynamic]Sel{}
 	position := 0
 	for edit in edits {
-		if edit.start < position {
-			continue
+		if edit.start < position ||
+		   edit.end_exclusive < edit.start ||
+		   edit.end_exclusive > len(source) {
+			say(app, "Overlapping or invalid edits · no changes applied")
+			return
 		}
 		strings.write_string(&output, source[position:edit.start])
 		strings.write_string(&output, edit.value)
@@ -335,6 +333,7 @@ newline :: proc(source: string) -> string {
 cat :: proc(pieces: ..string) -> string {
 	return strings.concatenate(pieces)
 }
+
 // Merge adjacent selected lines before moving a block. This avoids
 // overlapping edits when several cursors touch the same or adjacent lines.
 Line_Block :: struct {
@@ -387,8 +386,8 @@ line_edit :: proc(app: ^App, operation: string) {
 
 		start, middle, after := block.start, block.after, line_after(source, block.after)
 		if operation == "alt-up" {
-			if block.start == 0 {
-				append(&moved, Sel{0, 0})
+			if block.start == 0 || block.start == len(source) {
+				append(&moved, Sel{start, start})
 				continue
 			}
 			start, middle, after = line_start(source, block.start - 1), block.start, block.after

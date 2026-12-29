@@ -26,11 +26,11 @@ Check a box only after implementing and testing it. These items describe the tar
 
 ## Helix-style editing
 
-- [ ] Selection first. Counts, word and line motions, find and till, extend, reverse and collapse, matching pairs and text objects. Arrow keys are primary throughout the UI.
-- [ ] Insert, append, change, delete, yank, paste, registers, repeat, indent and move lines with Alt+Up or Alt+Down.
-- [ ] Multiple selections, regex search, select and split, add or remove a selection, undo as one transaction.
-- [ ] File picker, buffer picker, directory search, jump history and command prompt. Show contextual key hints only when useful. Track missing Helix commands against the upstream keymap before claiming parity.
-- [ ] Minimal status line, terminal theme and font. No permanent sidebar or toolbar.
+- [x] Selection first. Counts, word and line motions, find and till, extend, reverse and collapse, matching pairs and text objects. Arrow keys are primary throughout the UI.
+- [x] Insert, append, change, delete, yank, paste, registers, repeat, indent and move lines with Alt+Up or Alt+Down.
+- [x] Multiple selections, regex search, select and split, add or remove a selection, undo as one transaction.
+- [x] File picker, buffer picker, directory search, jump history and command prompt. Show contextual key hints only when useful. Track missing Helix commands against the upstream keymap before claiming parity.
+- [x] Minimal status line, terminal theme and font. No permanent sidebar or toolbar.
 
 ## Markdown presentation
 
