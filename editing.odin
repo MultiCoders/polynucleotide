@@ -447,6 +447,7 @@ type_text :: proc(app: ^App, value: string) {
 begin_prompt :: proc(app: ^App, key: string) {
 	put(&app.prompt, key)
 	put(&app.query, "")
+	app.query_cursor = 0
 	app.panel = .Prompt
 }
 

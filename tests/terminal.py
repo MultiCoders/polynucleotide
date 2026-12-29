@@ -1,0 +1,209 @@
+"""Integration tests against a real PTY. Run after odin build ."""
+
+import fcntl
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import struct
+import subprocess
+import tempfile
+import termios
+import time
+import unittest
+
+EDITOR = Path(__file__).resolve().parents[1] / "polynucleotide"
+ESC = b"\x1b"
+PASTE = ESC + b"[200~"
+END = ESC + b"[201~"
+
+
+class Editor(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "notes"
+        self.root.mkdir()
+        self.state = Path(tmp.name) / "state"
+        self.note = self.root / "note.md"
+        self.note.write_bytes(b"first  \r\nlast")
+        self.master, self.slave = pty.openpty()
+        self.addCleanup(os.close, self.master)
+        self.addCleanup(os.close, self.slave)
+        self.original = termios.tcgetattr(self.slave)
+        self.resize(24, 100)
+        self.start()
+
+    def start(self):
+        self.process = subprocess.Popen(
+            [EDITOR, self.note], stdin=self.slave, stdout=self.slave,
+            stderr=self.slave, cwd=self.root,
+            env=dict(os.environ, XDG_STATE_HOME=str(self.state), TERM="xterm-kitty"),
+        )
+        self.addCleanup(self.cleanup_process, self.process)
+        self.output = b""
+        self.wait_for(ESC + b"[?2004h")
+        self.assertNotEqual(termios.tcgetattr(self.slave), self.original)
+
+    @staticmethod
+    def cleanup_process(process):
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+    def resize(self, height, width):
+        size = struct.pack("HHHH", height, width, 0, 0)
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, size)
+
+    def send(self, keys):
+        data = keys.encode() if isinstance(keys, str) else keys
+        while data:
+            data = data[os.write(self.master, data):]
+
+    def wait_for(self, needle, timeout=3):
+        if isinstance(needle, str):
+            needle = needle.encode()
+        deadline = time.monotonic() + timeout
+        while needle not in self.output:
+            if time.monotonic() > deadline:
+                self.fail(f"missing {needle!r}, exit {self.process.poll()}, output {self.output[-1500:]!r}")
+            if select.select([self.master], [], [], 0.05)[0]:
+                self.output += os.read(self.master, 65536)
+        before, _, self.output = self.output.partition(needle)
+        return before
+
+    def finish(self, keys=":q\r"):
+        if keys:
+            self.send(keys)
+        self.wait_for(ESC + b"[?1049l")
+        self.assertEqual(self.process.wait(timeout=3), 0)
+        self.assertEqual(termios.tcgetattr(self.slave), self.original)
+
+    def test_paste_resize_and_discard(self):
+        self.wait_for("Normal")
+        self.resize(5, 6)
+        self.wait_for(ESC + b"[5;1H")
+        self.send(b"i" + PASTE + b":q!\r\n" + "界".encode()[:1])
+        time.sleep(0.1)
+        self.send("界".encode()[1:] + END + ESC)
+        self.wait_for("Normal")
+        self.resize(12, 96)
+        self.wait_for("modified")
+        self.send(":q\r")
+        self.wait_for("Unsaved")
+        self.send(":w\r")
+        self.wait_for("Saving")
+        self.wait_for("Saved")
+        self.assertEqual(self.note.read_bytes(), ":q!\r\n界first  \r\nlast".encode())
+        self.send("u")
+        self.wait_for("modified")
+        self.send("U")
+        self.wait_for("Normal")
+        self.finish()
+        self.start()
+        self.send("u")
+        self.wait_for("modified")
+        self.finish(":wq\r")
+        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+
+    def test_save_all_and_failure(self):
+        self.send("iX\x1b:e second.md\riY\x1b:wa\r")
+        self.wait_for("All saved")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
+        other = self.root / "second.md"
+        self.assertEqual(other.read_bytes(), b"Y")
+        with DirectoryLock(self.root):
+            self.send("iZ\x1b:wq\r")
+            self.wait_for("Save error")
+            self.assertEqual(other.read_bytes(), b"Y")
+        self.finish(":wq\r")
+        self.assertEqual(other.read_bytes(), b"YZ")
+
+    def test_autosave_and_review(self):
+        self.send(":autosave 200\riX\x1b")
+        self.wait_for("Saved")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
+        self.note.write_text("external")
+        self.wait_for("Disk changed", 1.5)
+        self.send(":review\r")
+        self.wait_for("take disk")
+        self.resize(12, 45)
+        self.wait_for(ESC + b"[6;1H")
+        self.send(ESC)
+        self.wait_for("Deferred")
+        self.send("iY\x1b")
+        time.sleep(0.5)
+        self.assertEqual(self.note.read_text(), "external")
+        self.send(":review\rk")
+        self.wait_for("Review accepted")
+        time.sleep(0.4)
+        self.assertEqual(self.note.read_text(), "external")
+        self.finish(":wq\r")
+        self.assertEqual(self.note.read_bytes(), b"XYfirst  \r\nlast")
+
+    def test_crash_recovery_and_stale_history(self):
+        self.send("iunsaved \x1b")
+        self.wait_for("modified")
+        deadline = time.monotonic() + 3
+        while not list(self.state.rglob("*.undo")):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.02)
+        self.process.kill()
+        self.process.wait()
+        # SIGKILL cannot run cleanup. Reset the test terminal like a new shell.
+        termios.tcsetattr(self.slave, termios.TCSANOW, self.original)
+        self.note.write_text("changed on disk")
+        self.start()
+        self.wait_for("Recovered")
+        self.wait_for("changed on disk")
+        self.send("k")
+        self.wait_for("Review accepted")
+        self.finish(":wq\r")
+        self.assertEqual(self.note.read_bytes(), b"unsaved first  \r\nlast")
+        self.note.write_text("newer")
+        self.start()
+        self.wait_for("Normal")
+        self.send("u")
+        self.wait_for("Normal")
+        self.finish()
+        self.assertEqual(self.note.read_text(), "newer")
+
+    def test_write_error_restores_input(self):
+        self.finish()
+        # Use a second PTY for output so we can break it while stdin stays live.
+        output, display = pty.openpty()
+        self.addCleanup(os.close, display)
+        process = subprocess.Popen(
+            [EDITOR, self.note], stdin=self.slave, stdout=display, stderr=self.slave,
+            env=dict(os.environ, XDG_STATE_HOME=str(self.state)),
+        )
+        self.addCleanup(self.cleanup_process, process)
+        self.assertTrue(select.select([output], [], [], 3)[0])
+        self.assertIn(b"2004h", os.read(output, 4096))
+        os.close(output)
+        self.send("v")
+        self.assertNotEqual(process.wait(timeout=3), 0)
+        self.assertEqual(termios.tcgetattr(self.slave), self.original)
+
+    def test_signal_restores_input(self):
+        self.wait_for("Normal")
+        self.process.send_signal(signal.SIGTERM)
+        self.finish(None)
+
+
+class DirectoryLock:
+    """Hold the same advisory lock as a competing saving editor."""
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        self.fd = os.open(self.path, os.O_DIRECTORY)
+        fcntl.flock(self.fd, fcntl.LOCK_EX)
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -35,6 +35,8 @@ Panel :: enum {
 }
 
 Buffer :: struct {
+	recovery_checksum:            [32]byte,
+	recovery_failed:              bool,
 	alias:                        string,
 	disk:                         Disk,
 	snapshot:                     Snap,
@@ -59,6 +61,8 @@ Jump :: struct {
 }
 
 App :: struct {
+	query_cursor:                                 int,
+	state_home:                                   string,
 	root:                                         string,
 	buffer:                                       ^Buffer,
 	buffers:                                      [dynamic]^Buffer,
@@ -157,7 +161,7 @@ checkpoint :: proc(app: ^App) {
 			previous.sels = app.before_insert
 		}
 		append(&buffer.past, clone_snap(previous))
-		if len(buffer.past) > 100 {
+		if len(buffer.past) > HISTORY_STEPS {
 			free_snap(buffer.past[0])
 			ordered_remove(&buffer.past, 0)
 		}

@@ -1,0 +1,211 @@
+package main
+
+import "core:os"
+import "core:path/filepath"
+import "core:strconv"
+import "core:strings"
+import "core:time"
+import "core:unicode"
+
+quit_editor :: proc(app: ^App, discard: bool) {
+	for buffer in app.buffers {
+		if !dirty(buffer) {
+			continue
+		}
+		if !discard {
+			say(
+				app,
+				cat(
+					"Unsaved: ",
+					relative_name(app, buffer.alias),
+					" · :wa or :q! to discard all",
+				),
+			)
+			return
+		}
+		// An intentional discard must not reappear as a crash on next launch.
+		if buffer.recovery_checksum != {} {
+			put(&buffer.snapshot.text, buffer.disk.text)
+			point(buffer, 0)
+			clear_stack(&buffer.past)
+			clear_stack(&buffer.future)
+			buffer.paused = false
+			buffer.journal = true
+			persist(app, buffer)
+		}
+		buffer.journal = false
+	}
+	app.quit = true
+}
+
+command :: proc(app: ^App, input: string) {
+	argument := strings.trim_space(input)
+	name, _ := strings.split_iterator(&argument, " ")
+	argument = strings.trim_space(argument)
+	switch name {
+	case "w", "wq":
+		if save(app, app.buffer, true) && name == "wq" {
+			quit_editor(app, false)
+		}
+	case "wa":
+		for buffer in app.buffers {
+			if dirty(buffer) || buffer.conflict || buffer.paused {
+				if !save(app, buffer, true) {
+					return
+				}
+			}
+		}
+		say(app, "All saved")
+	case "q", "q!":
+		quit_editor(app, name == "q!")
+	case "raw":
+		app.raw = !app.raw
+	case "review":
+		begin_review(app)
+	case "e", "open":
+		if argument == "" {
+			picker(app, "f")
+		} else {
+			path := argument
+			if !os.is_absolute_path(path) {
+				path, _ = filepath.join([]string{app.root, path})
+			}
+			open_note(app, path)
+		}
+	case "category":
+		add_category(app, argument)
+	case "autosave":
+		if argument == "off" {
+			app.autosave = 0
+			say(app, "Autosave off")
+		} else if ms, ok := strconv.parse_int(argument, 10); ok && ms >= 100 && ms <= 86_400_000 {
+			app.autosave = time.Duration(ms) * time.Millisecond
+			say(app, cat("Autosave after ", argument, " ms"))
+		} else {
+			say(app, "Use :autosave off or :autosave 100…86400000 (ms)")
+		}
+	case "help":
+		say(app, "Space files/links · v select · i insert · :w save · :q quit · :review")
+	case:
+		say(app, cat("Unknown command: ", name))
+	}
+}
+
+query_key :: proc(app: ^App, key: string, paste: bool) {
+	if !paste {
+		switch key {
+		case "ctrl-c", "esc":
+			app.panel = .Edit
+			return
+		case "enter":
+			if app.panel == .Picker {
+				choose(app)
+				return
+			}
+			app.panel = .Edit
+			query := strings.clone(app.query)
+			switch app.prompt {
+			case ":":
+				command(app, query)
+			case "grep":
+				picker(app, "/", query)
+			case:
+				search(app, app.prompt, query)
+			}
+			return
+		case "up", "down", "pageup", "pagedown":
+			if app.panel == .Picker {
+				delta := strings.has_prefix(key, "page") ? max(1, app.height - 2) : 1
+				if key == "up" || key == "pageup" {
+					delta = -delta
+				}
+				app.choice = clamp(app.choice + delta, 0, max(0, len(filtered_choices(app)) - 1))
+			}
+			return
+		case "left":
+			app.query_cursor = prev_char(app.query, app.query_cursor)
+			return
+		case "right":
+			app.query_cursor = next_char(app.query, app.query_cursor)
+			return
+		case "home":
+			app.query_cursor = 0
+			return
+		case "end":
+			app.query_cursor = len(app.query)
+			return
+		}
+	}
+	at := app.query_cursor
+	if !paste && key == "back" {
+		app.query_cursor = prev_char(app.query, at)
+		put(&app.query, cat(app.query[:app.query_cursor], app.query[at:]))
+	} else if !paste && key == "del" {
+		put(&app.query, cat(app.query[:at], app.query[next_char(app.query, at):]))
+	} else if (paste || is_text(key)) && note_text(key) {
+		put(&app.query, cat(app.query[:at], key, app.query[at:]))
+		app.query_cursor += len(key)
+	}
+	app.query_cursor = boundary(app.query, app.query_cursor)
+	app.choice = 0
+}
+
+open_url :: proc(app: ^App) {
+	for character in app.destination {
+		if unicode.is_control(character) {
+			say(app, "URL contains control characters")
+			return
+		}
+	}
+	// A separate argv entry keeps the destination out of shell syntax.
+	child, err := os.process_start({command = []string{"xdg-open", app.destination}})
+	if err == nil {
+		state, wait_error := os.process_wait(child)
+		if wait_error == nil && state.exit_code == 0 {
+			return
+		}
+	}
+	say(app, "xdg-open failed")
+}
+
+dispatch :: proc(app: ^App, key: string, paste: bool) {
+	if !paste && key == "focus" {
+		check_files(app)
+		return
+	}
+	say(app, "")
+	switch app.panel {
+	case .Edit:
+		edit_key(app, key, paste)
+	case .Manual:
+		manual_key(app, key, paste)
+	case .Prompt, .Picker:
+		query_key(app, key, paste)
+	case .Confirm:
+		if paste {
+			return
+		}
+		if key == "y" {
+			app.panel = .Edit
+			if app.confirm == "Open URL" {
+				open_url(app)
+			} else {
+				open_note(
+					app,
+					strings.clone(app.destination),
+					strings.clone(app.heading),
+					approved = app.approved_path,
+				)
+			}
+		} else if key == "n" || key == "esc" || key == "ctrl-c" {
+			app.panel = .Edit
+		}
+		if app.buffer == nil && app.panel == .Edit {
+			app.quit = true
+		}
+	case .Review, .Resolve, .Preview:
+		if !paste {
+			review_key(app, key)
+		}
+	}
+}

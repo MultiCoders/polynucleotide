@@ -6,13 +6,13 @@ Check a box only after implementing and testing it. These items describe the tar
 
 ## First milestone — edit without losing work
 
-- [ ] Open and edit UTF-8 Markdown files. Preserve line endings, trailing spaces used for hard breaks and final newline state.
-- [ ] Normal, select and insert modes. Use arrows for movement, including extending selections. Handle grapheme boundaries, wide text, soft wraps and bracketed paste. Restore terminal input settings on exit and errors.
-- [ ] Manual save with :w and :wa. Support :q and :wq. Warn before discarding unsaved changes.
-- [ ] Optional autosave after an idle interval. Show modified, saving, saved, conflict and error states in the status line. Leave edits intact on a failed write.
-- [ ] Save via a temporary file beside the resolved target, preserve permissions and replace atomically. Preserve category symlinks. Check the disk version again immediately before replacement.
-- [ ] Group undo by editing action. Restore selections with u and U. Saving and autosaving do not clear history.
-- [ ] Keep bounded persistent undo and crash recovery in private local state outside the notes directory. Verify the on-disk version before replaying history. Offer recovery as a comparison if the disk changed.
+- [x] Open and edit UTF-8 Markdown files. Preserve line endings, trailing spaces used for hard breaks and final newline state.
+- [x] Normal, select and insert modes. Use arrows for movement, including extending selections. Handle grapheme boundaries, wide text, soft wraps and bracketed paste. Restore terminal input settings on exit and errors.
+- [x] Manual save with :w and :wa. Support :q and :wq. Warn before discarding unsaved changes.
+- [x] Optional autosave after an idle interval. Show modified, saving, saved, conflict and error states in the status line. Leave edits intact on a failed write.
+- [x] Save via a temporary file beside the resolved target, preserve permissions and replace atomically. Preserve category symlinks. Check the disk version again immediately before replacement.
+- [x] Group undo by editing action. Restore selections with u and U. Saving and autosaving do not clear history.
+- [x] Keep bounded persistent undo and crash recovery in private local state outside the notes directory. Verify the on-disk version before replaying history. Offer recovery as a comparison if the disk changed.
 
 ## External edits and agent review
 
