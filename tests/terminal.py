@@ -268,7 +268,7 @@ class Editor(unittest.TestCase):
         self.assertFalse((self.root / "unsafe").exists())
         self.finish()
 
-    def test_discard_keeps_previously_saved_undo(self):
+    def test_discard_restores_saved_text(self):
         self.send("iX\x1b:w\r")
         self.wait_for("Saved")
         self.send("iY\x1b")
@@ -277,10 +277,11 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
         self.start()
         self.wait_for("Normal")
+        # Undo does not reach into the previous session.
         self.finish("u:wq\r")
-        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
 
-    def test_discard_undo_keeps_saved_history(self):
+    def test_discard_after_undo_restores_saved_text(self):
         self.send("iX\x1b:w\r")
         self.wait_for("Saved")
         self.send("u")
@@ -289,8 +290,36 @@ class Editor(unittest.TestCase):
         self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
         self.start()
         self.wait_for("Normal")
+        # Undo does not reach into the previous session.
         self.finish("u:wq\r")
-        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+        self.assertEqual(self.note.read_bytes(), b"Xfirst  \r\nlast")
+
+    def test_undo_after_crash_and_save(self):
+        # Within a session undo goes back past a save.
+        self.send("iA\x1b:w\r")
+        self.wait_for("Saved")
+        self.send("iB\x1b")
+        self.wait_for("modified")
+        self.send("iC\x1b")
+        time.sleep(1)
+        self.process.kill()
+        self.process.wait()
+        termios.tcsetattr(self.slave, termios.TCSANOW, self.original)
+        # After a crash it goes back to the last save and no further.
+        self.start()
+        self.wait_for("Recovered")
+        self.send("k")
+        self.wait_for("Review accepted")
+        self.send("uuuuu")
+        self.wait_for(":w required")
+        self.finish(":wq\r")
+        self.assertEqual(self.note.read_bytes(), b"Afirst  \r\nlast")
+        self.start()
+        self.wait_for("Normal")
+        self.send("iB\x1b:w\r")
+        self.wait_for("Saved")
+        self.finish("u:wq\r")
+        self.assertEqual(self.note.read_bytes(), b"Afirst  \r\nlast")
 
     def test_journal_retries_after_lock(self):
         self.wait_for("Normal")
@@ -369,10 +398,8 @@ class Editor(unittest.TestCase):
         self.wait_for("Normal")
         self.finish()
         self.start()
-        self.send("u")
-        self.wait_for("modified")
-        self.finish(":wq\r")
-        self.assertEqual(self.note.read_bytes(), b"first  \r\nlast")
+        self.finish("u:wq\r")
+        self.assertEqual(self.note.read_bytes(), ":q!\r\n界first  \r\nlast".encode())
 
     def test_save_all_and_failure(self):
         self.send("iX\x1b:e second.md\riY\x1b:wa\r")
@@ -408,7 +435,7 @@ class Editor(unittest.TestCase):
         self.start()
         self.wait_for("Normal")
         self.finish("u:wq\r")
-        self.assertEqual(self.note.read_text(), "external replacement")
+        self.assertEqual(self.note.read_text(), "another change")
 
     def test_autosave_and_review(self):
         self.send(":autosave 200\riX\x1b")

@@ -9,14 +9,15 @@ import "core:time"
 RECOVERY_ERROR :: "Recovery error: "
 
 buffer_history :: proc(buffer: ^Buffer) -> History {
-	return {
-		base = buffer.disk.text,
+	history := History {
+		base        = buffer.disk.text,
 		base_exists = buffer.disk.exists,
-		paused = buffer.paused,
-		past = buffer.past[:],
-		current = buffer.snapshot,
-		future = buffer.future[:],
+		paused      = buffer.paused,
+		past        = buffer.past[:],
+		current     = buffer.snapshot,
+		future      = buffer.future[:],
 	}
+	return since_save(history)
 }
 
 // Write the journal now and wait for it.
@@ -138,10 +139,12 @@ restore_history :: proc(app: ^App, buffer: ^Buffer) {
 	if !found || len(history.current.sels) == 0 {
 		return
 	}
-	// Stale undo from a clean shutdown must never replace a newer file.
+	// Older versions stored steps from before the save as well.
+	history = since_save(history)
+	// A clean shutdown leaves nothing to recover.
 	changed := history.base != buffer.disk.text || history.base_exists != buffer.disk.exists
 	unsaved := history.current.text != history.base
-	if changed && (!unsaved || history.current.text == buffer.disk.text) {
+	if !unsaved || changed && history.current.text == buffer.disk.text {
 		return
 	}
 	free_snap(buffer.snapshot)

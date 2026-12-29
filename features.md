@@ -12,7 +12,7 @@ Check a box only after implementing and testing it. These items describe the tar
 - [x] Optional autosave after an idle interval. Show modified, saving, saved, conflict and error states in the status line. Leave edits intact on a failed write.
 - [x] Save via a temporary file beside the resolved target, preserve permissions and replace atomically. Preserve category symlinks. Check the disk version again immediately before replacement.
 - [x] Group undo by editing action. Restore selections with u and U. Saving and autosaving do not clear history.
-- [x] Keep bounded persistent undo and crash recovery in private local state outside the notes directory. Verify the on-disk version before replaying history. Offer recovery as a comparison if the disk changed.
+- [x] Keep undo for the session and, after a crash, back to the last save. Keep crash recovery in private local state outside the notes directory. Verify the on-disk version before replaying history. Offer recovery as a comparison if the disk changed.
 
 ## External edits and agent review
 
@@ -22,7 +22,7 @@ Check a box only after implementing and testing it. These items describe the tar
 - [x] Take disk loads the incoming version as one undoable edit. Keep mine retains the buffer. Require an explicit save to replace the reviewed disk version. Deferring a decision keeps autosave paused.
 - [x] Merge uses the common base to combine independent changes. For overlapping edits, let the user choose mine, disk, both or manually edit each conflict. Preview the result before saving. Never autosave unresolved conflicts.
 - [x] If the file changes again during review, preserve local work and refresh the comparison before committing. For deletion, rename or a changed symlink target, ask before recreating or writing anywhere.
-- [x] Test with two writers editing different paragraphs, the same line, repeated saves, atomic replacements, deletions and edits through an alias. Verify undo after accepting incoming changes and reopening.
+- [x] Test with two writers editing different paragraphs, the same line, repeated saves, atomic replacements, deletions and edits through an alias. Verify undo after accepting incoming changes.
 
 ## Helix-style editing
 

@@ -137,6 +137,32 @@ may_replace_history :: proc(path, destination: string, expected: [CHECKSUM_BYTES
 	return found && other.base_exists && other.base == other.current.text
 }
 
+// Undo lasts for one session. The journal carries only the steps since the
+// last save, so a crash loses none of the unsaved work.
+since_save :: proc(history: History) -> History {
+	kept := history
+	if history.current.text == history.base {
+		kept.past, kept.future = nil, nil
+		return kept
+	}
+	// The nearest saved snapshot is last in either stack.
+	#reverse for snapshot, index in history.past {
+		if snapshot.text == history.base {
+			kept.past = history.past[index:]
+			return kept
+		}
+	}
+	// The user undid past the save, so only redo leads back to it.
+	#reverse for snapshot, index in history.future {
+		if snapshot.text == history.base {
+			kept.past = nil
+			kept.future = history.future[index:]
+			return kept
+		}
+	}
+	return kept
+}
+
 // Copies everything it needs, so the result stays valid while editing goes on.
 // The checksum in front is left for write_history.
 encode_history :: proc(path: string, history: History) -> ([]byte, string) {

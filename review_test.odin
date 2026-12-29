@@ -72,15 +72,19 @@ review_two_writers :: proc(t: ^testing.T) {
 	review_key(&app, "d")
 	testing.expect_value(t, buffer.disk.text, "second external")
 	testing.expect(t, !dirty(buffer) && !buffer.recovery_failed)
+	keys(&app, "u")
+	testing.expect_value(t, buffer.snapshot.text, "Xone\n\nTWO")
+	keys(&app, "U")
+	testing.expect_value(t, buffer.snapshot.text, "second external")
 	reopened: App
 	init_app(&reopened, app.root)
 	defer destroy_app(&reopened)
 	reopened.state_home = app.state_home
 	testing.expect(t, open_note(&reopened, path))
+	// Undo does not reach into the previous session.
 	keys(&reopened, "u")
-	testing.expect_value(t, reopened.buffer.snapshot.text, "Xone\n\nTWO")
-	keys(&reopened, "U")
 	testing.expect_value(t, reopened.buffer.snapshot.text, "second external")
+	testing.expect(t, !reopened.buffer.recovering)
 }
 
 @(test)

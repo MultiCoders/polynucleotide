@@ -179,3 +179,35 @@ reject_state_inside_notes :: proc(t: ^testing.T) {
 	_, found := load_history(path, nil, state, notes)
 	testing.expect(t, found)
 }
+
+@(test)
+keep_steps_since_save :: proc(t: ^testing.T) {
+	step :: proc(text: string) -> Snap {
+		return {text = text}
+	}
+	past := []Snap{step("old"), step("saved"), step("one"), step("saved"), step("two")}
+	history := History {
+		base    = "saved",
+		current = step("now"),
+		past    = past,
+		future  = []Snap{step("later")},
+	}
+	kept := since_save(history)
+	testing.expect(t, len(kept.past) == 2 && kept.past[0].text == "saved")
+	testing.expect_value(t, len(kept.future), 1)
+	// Nothing is unsaved.
+	history.current = step("saved")
+	kept = since_save(history)
+	testing.expect(t, len(kept.past) == 0 && len(kept.future) == 0)
+	// Undone past the save. The next redo step is last.
+	history.current = step("now")
+	history.past = past[:1]
+	history.future = []Snap{step("later"), step("saved"), step("one")}
+	kept = since_save(history)
+	testing.expect_value(t, len(kept.past), 0)
+	testing.expect(t, len(kept.future) == 2 && kept.future[0].text == "saved")
+	// The save is too old to be in either stack, so every step is newer.
+	history.base = "older"
+	kept = since_save(history)
+	testing.expect(t, len(kept.past) == 1 && len(kept.future) == 3)
+}
