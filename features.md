@@ -35,18 +35,18 @@ Check a box only after implementing and testing it. These items describe the tar
 ## Markdown presentation
 
 - [x] Edit and render in one view. Keep the underlying text unchanged until an edit. Provide a raw source toggle.
-- [ ] Show link labels without URLs. Reveal syntax for the active element. Enter follows a link. Show the destination before opening an external URL and use OSC 8 where supported.
+- [x] Show link labels without URLs. Reveal syntax for the active element. Enter follows a link. Show the destination before opening an external URL and use OSC 8 where supported.
 - [x] Map displayed cells back to source ranges. Test movement, copying, deletion, search hits and multiple selections across hidden syntax and wrapped lines.
 - [x] Render headings, emphasis, inline code, fenced code, lists, task boxes and quotes. Toggle tasks from the keyboard.
 - [x] Align Markdown tables, respect escaped pipes, handle wide characters and narrow windows, and expose editable cell source.
 
 ## Notes and categories
 
-- [ ] One root directory. Immediate subdirectories are categories. A note has one real Markdown file and can appear in other categories via relative symbolic links.
-- [ ] Resolve aliases to one shared buffer, undo history, watcher and backlink identity. List every category. Avoid symlink loops, flag broken links and ask before following links outside the root.
-- [ ] Support [[Note]], [[Note#Heading]], [[Note|Label]] and [[Category/Note]]. Prefer the current directory, then a unique match in the root. Offer a picker on ambiguity.
-- [ ] Follow links with Enter, navigate back and forward, list backlinks and update the in-memory index on file changes. No mandatory database, login, network service or metadata in the notes.
-- [ ] Test that saving through an alias leaves the link intact, editing the original updates the alias, and removing a category alias leaves the original intact.
+- [x] One root directory. Immediate subdirectories are categories. A note has one real Markdown file and can appear in other categories via relative symbolic links.
+- [x] Resolve aliases to one shared buffer, undo history, watcher and backlink identity. List every category. Avoid symlink loops, flag broken links and ask before following links outside the root.
+- [x] Support [[Note]], [[Note#Heading]], [[Note|Label]] and [[Category/Note]]. Prefer the current directory, then a unique match in the root. Offer a picker on ambiguity.
+- [x] Follow links with Enter, navigate back and forward, list backlinks and update the in-memory index on file changes. No mandatory database, login, network service or metadata in the notes.
+- [x] Test that saving through an alias leaves the link intact, editing the original updates the alias, and removing a category alias leaves the original intact.
 
 ## Mathematics
 

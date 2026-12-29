@@ -61,7 +61,7 @@ Jump :: struct {
 }
 
 App :: struct {
-	query_cursor:                                 int,
+	query_cursor, confirm_top:                    int,
 	state_home:                                   string,
 	root:                                         string,
 	buffer:                                       ^Buffer,

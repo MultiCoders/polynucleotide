@@ -53,7 +53,7 @@ scan_notes :: proc(app: ^App, directory: string, notes: ^[dynamic]Note) {
 		if strings.has_prefix(entry.name, ".") {
 			continue
 		}
-		alias := cat(directory, "/", entry.name)
+		alias := cat(strings.trim_right(directory, "/"), "/", entry.name)
 		if entry.type == .Directory {
 			scan_notes(app, alias, notes)
 		} else if strings.has_suffix(strings.to_lower(alias), ".md") {
@@ -97,6 +97,7 @@ confirm :: proc(app: ^App, action, destination, heading: string) {
 	put(&app.confirm, action)
 	put(&app.destination, destination)
 	put(&app.heading, heading)
+	app.confirm_top = 0
 	app.panel = .Confirm
 }
 
@@ -124,15 +125,14 @@ jump :: proc(app: ^App, forward: bool) {
 
 goto_heading :: proc(app: ^App, heading: string) {
 	source := app.buffer.snapshot.text
-	for start := 0; start < len(source); start = line_after(source, start) {
-		line := source[start:line_end(source, start)]
-		if !strings.has_prefix(line, "#") {
+	for mark in markdown(source) {
+		if mark.kind != .Heading {
 			continue
 		}
-		title := strings.trim_space(strings.trim_left(line, "#"))
+		title := strings.trim_space(source[mark.content_start:mark.content_end])
 		slug, _ := strings.replace_all(strings.to_lower(title), " ", "-")
 		if title == heading || slug == strings.to_lower(heading) {
-			point(app.buffer, start)
+			point(app.buffer, mark.start)
 			return
 		}
 	}
@@ -210,14 +210,16 @@ link_candidates :: proc(app: ^App, from: string, link: Link) -> []Choice {
 		directory = app.root
 	}
 	direct := path
-	if !os.is_absolute_path(path) {direct, _ = filepath.join([]string{directory, path})}
+	if !os.is_absolute_path(path) {
+		direct, _ = filepath.join([]string{directory, path})
+	}
 	if _, err := os.lstat(direct, context.allocator); err == nil || !link.wiki {
 		return slice.clone([]Choice{{path = direct, heading = heading, position = -1}})
 	}
 	candidates := [dynamic]Choice{}
 	seen := make(map[string]bool)
 	for note in catalog(app) {
-		if os.base(note.alias) != path || seen[note.path] {
+		if note.broken || os.base(note.alias) != path || seen[note.path] {
 			continue
 		}
 		seen[note.path] = true
@@ -277,13 +279,33 @@ note_source :: proc(app: ^App, note: Note) -> string {
 	if buffer := find_buffer(app, note.path); buffer != nil {
 		return buffer.snapshot.text
 	}
+	// A cached entry may have become an external link since the last scan.
+	if path, err := filepath.abs(note.path); err != nil || path != note.path {
+		return ""
+	}
 	return read_disk(note.path).text
 }
 
 picker :: proc(app: ^App, key: string, pattern := "") {
 	choices := [dynamic]Choice{}
 	title := "Files"
-	if key == "b" {
+	if key == "categories" {
+		title = "Browse categories"
+		entries, err := os.read_all_directory_by_path(app.root, context.allocator)
+		if err != nil {
+			say(app, "Cannot list categories")
+			return
+		}
+		for entry in entries {
+			if entry.type == .Directory && !strings.has_prefix(entry.name, ".") {
+				append(&choices, Choice{label = entry.name})
+			}
+		}
+		slice.sort_by(
+			choices[:],
+			proc(left, right: Choice) -> bool {return left.label < right.label},
+		)
+	} else if key == "b" {
 		title = "Buffers"
 		for buffer in app.buffers {
 			label := cat(dirty(buffer) ? "* " : "", relative_name(app, buffer.alias))
@@ -376,7 +398,14 @@ choose :: proc(app: ^App) {
 	}
 	choice := options[app.choice]
 	app.panel = .Edit
-	if choice.buffer != nil {
+	if app.prompt == "Browse categories" {
+		category := cat(choice.label, "/")
+		picker(app, "f")
+		if app.panel == .Picker {
+			put(&app.query, category)
+			app.query_cursor = len(app.query)
+		}
+	} else if choice.buffer != nil {
 		remember(app)
 		app.buffer = choice.buffer
 	} else {

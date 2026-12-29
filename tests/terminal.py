@@ -8,6 +8,7 @@ import select
 import signal
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import time
@@ -35,11 +36,11 @@ class Editor(unittest.TestCase):
         self.resize(24, 100)
         self.start()
 
-    def start(self):
+    def start(self, **environment):
         self.process = subprocess.Popen(
             [EDITOR, self.note], stdin=self.slave, stdout=self.slave,
             stderr=self.slave, cwd=self.root,
-            env=dict(os.environ, XDG_STATE_HOME=str(self.state), TERM="xterm-kitty"),
+            env=dict(os.environ, XDG_STATE_HOME=str(self.state), TERM="xterm-kitty", **environment),
         )
         self.addCleanup(self.cleanup_process, self.process)
         self.output = b""
@@ -79,6 +80,29 @@ class Editor(unittest.TestCase):
         self.wait_for(ESC + b"[?1049l")
         self.assertEqual(self.process.wait(timeout=3), 0)
         self.assertEqual(termios.tcgetattr(self.slave), self.original)
+
+    def test_external_link_with_mock_opener(self):
+        self.finish()
+        url = "https://example.org/a?x=1&y=2"
+        self.note.write_text(f"start\n[read]({url})")
+        capture = self.root.parent / "arguments"
+        opener = self.root.parent / "xdg-open"
+        opener.write_text(
+            f"#!{sys.executable}\nimport sys\n"
+            f"open({str(capture)!r}, 'w').write(repr(sys.argv[1:]))\n"
+        )
+        opener.chmod(0o700)
+        self.start(PATH=str(opener.parent))
+        self.wait_for(ESC + b"]8;;" + url.encode() + ESC + b"\\")
+        self.wait_for("read")
+        self.send(ESC + b"[B\r")
+        self.wait_for(url)
+        self.wait_for("y open")
+        self.assertFalse(capture.exists())
+        self.send("y")
+        self.wait_for("Normal")
+        self.assertEqual(capture.read_text(), repr([url]))
+        self.finish()
 
     def test_paste_resize_and_discard(self):
         self.wait_for("Normal")

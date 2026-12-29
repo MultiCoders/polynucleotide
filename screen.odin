@@ -244,7 +244,9 @@ screen :: proc(app: ^App) -> string {
 		picker_view(app, &output)
 	case .Confirm:
 		path := app.confirm == "Open URL" ? app.destination : app.approved_path
-		for line, y in layout(path, app.width, nil, true) {
+		lines := layout(path, app.width, nil, true)
+		app.confirm_top = min(app.confirm_top, max(0, len(lines) - max(1, app.height - 1)))
+		for line, y in lines[app.confirm_top:] {
 			if y >= app.height - 1 {
 				break
 			}

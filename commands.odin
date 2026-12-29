@@ -72,6 +72,8 @@ command :: proc(app: ^App, input: string) {
 			}
 			open_note(app, path)
 		}
+	case "categories":
+		picker(app, "categories")
 	case "category":
 		add_category(app, argument)
 	case "autosave":
@@ -185,7 +187,9 @@ dispatch :: proc(app: ^App, key: string, paste: bool) {
 		if paste {
 			return
 		}
-		if key == "y" {
+		if key == "down" || key == "up" {
+			app.confirm_top = max(0, app.confirm_top + (key == "down" ? 1 : -1))
+		} else if key == "y" {
 			app.panel = .Edit
 			if app.confirm == "Open URL" {
 				open_url(app)
