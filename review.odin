@@ -1,0 +1,266 @@
+package main
+
+import "core:mem/virtual"
+import "core:strings"
+import "core:time"
+
+persist :: proc(app: ^App, buffer: ^Buffer) {
+	if !buffer.journal {return}
+	history := History {
+		base    = buffer.disk.text,
+		past    = buffer.past[:],
+		current = buffer.snapshot,
+		future  = buffer.future[:],
+	}
+	failure := store_history(buffer.disk.path, history)
+	buffer.journal = false
+	if failure != "" {say(app, cat("Recovery error: ", failure))}
+}
+
+restore_history :: proc(buffer: ^Buffer) {
+	history, found := load_history(buffer.disk.path)
+	if !found || len(history.current.sels) == 0 {return}
+	// Stale undo from a clean shutdown must never replace a newer file.
+	changed := history.base != buffer.disk.text || !buffer.disk.exists
+	unsaved := history.current.text != history.base
+	if changed && (!unsaved || history.current.text == buffer.disk.text) {return}
+	free_snap(buffer.snapshot)
+	buffer.snapshot = clone_snap(history.current)
+	for snapshot in history.past {append(&buffer.past, clone_snap(snapshot))}
+	for snapshot in history.future {append(&buffer.future, clone_snap(snapshot))}
+	if unsaved {
+		put(&buffer.disk.text, history.base)
+		buffer.recovering = true
+		buffer.conflict = true
+		buffer.paused = true
+	}
+}
+
+same_version :: proc(left, right: Disk) -> bool {
+	return(
+		left.path == right.path &&
+		left.exists == right.exists &&
+		left.text == right.text &&
+		left.err == right.err \
+	)
+}
+
+check_files :: proc(app: ^App) {
+	app.stale = true
+	for buffer in app.buffers {
+		incoming := read_disk(buffer.alias)
+		if !same_version(buffer.disk, incoming) {
+			buffer.conflict = true
+			buffer.paused = true
+			if buffer == app.buffer && app.panel == .Edit && app.mode == .Normal {
+				say(app, "Disk changed — :review")
+			}
+		}
+	}
+}
+
+save :: proc(app: ^App, buffer: ^Buffer, manual: bool) -> bool {
+	if !manual && (buffer.paused || buffer.failed || !dirty(buffer)) {return false}
+	if buffer.conflict || !same_version(buffer.disk, read_disk(buffer.alias)) {
+		app.buffer = buffer
+		begin_review(app)
+		return false
+	}
+	if app.ready {draw_status(app, "Saving…")}
+	failure := save_disk(buffer.alias, buffer.disk, buffer.snapshot.text)
+	if failure != "" {
+		buffer.failed = true
+		say(app, cat("Save error: ", failure))
+		return false
+	}
+	put(&buffer.disk.text, buffer.snapshot.text)
+	buffer.disk.exists = true
+	buffer.failed = false
+	buffer.paused = false
+	buffer.journal = true
+	app.stale = true
+	say(app, "Saved")
+	persist(app, buffer)
+	return true
+}
+
+idle :: proc(app: ^App) {
+	for buffer in app.buffers {
+		elapsed := time.tick_since(buffer.edited)
+		if buffer.journal && elapsed >= 300 * time.Millisecond {persist(app, buffer)}
+		if app.autosave > 0 &&
+		   elapsed >= app.autosave &&
+		   app.panel == .Edit &&
+		   !buffer.conflict &&
+		   buffer.disk.exists {
+			save(app, buffer, false)
+		}
+	}
+}
+
+begin_review :: proc(app: ^App) {
+	finish_insert(app)
+	buffer := app.buffer
+	buffer.paused = true
+	buffer.conflict = true
+	virtual.arena_free_all(&app.review_mem)
+	context.allocator = virtual.arena_allocator(&app.review_mem)
+	incoming := read_disk(buffer.alias)
+	app.review = {
+		incoming = incoming,
+	}
+	app.panel = .Review
+	app.review.lines = diff_lines(buffer.snapshot.text, incoming.text)
+	for line, index in app.review.lines {
+		if line.changed {
+			app.review.top = max(0, index - 2)
+			break
+		}
+	}
+	say(app, "")
+}
+
+still_current :: proc(app: ^App) -> bool {
+	if same_version(read_disk(app.buffer.alias), app.review.incoming) {return true}
+	begin_review(app)
+	say(app, "Disk changed again — review refreshed")
+	return false
+}
+
+accept_review :: proc(app: ^App, action: string) {
+	if !still_current(app) {return}
+	buffer := app.buffer
+	incoming := app.review.incoming
+	if incoming.err != "" {
+		say(app, incoming.err)
+		return
+	}
+	if incoming.path != buffer.disk.path {
+		if action == "open" {
+			app.panel = .Edit
+			open_note(app, buffer.alias)
+		} else if action == "original" {
+			put(&buffer.alias, buffer.disk.path)
+			begin_review(app)
+		}
+		return
+	}
+	if !incoming.exists && action != "recreate" {return}
+	if action == "disk" {replace_doc(app, incoming.text)}
+	if action == "merge" {replace_doc(app, app.review.preview)}
+	set_disk(buffer, incoming)
+	buffer.paused = action != "disk"
+	touch(buffer)
+	app.panel = .Edit
+	say(app, buffer.paused ? "Review accepted — :w to save" : "Loaded disk — u to undo")
+	persist(app, buffer)
+}
+
+next_conflict :: proc(app: ^App) {
+	review := &app.review
+	review.top = 0
+	review.offset = 0
+	for review.index < len(review.parts) {
+		part := review.parts[review.index]
+		if part.conflict {
+			app.panel = .Resolve
+			review.lines = diff_lines(part.mine, part.disk)
+			return
+		}
+		review.index += 1
+	}
+	output := strings.builder_make()
+	for part in review.parts {strings.write_string(&output, part.mine)}
+	review.preview = strings.to_string(output)
+	review.lines = diff_lines(app.buffer.snapshot.text, review.preview)
+	app.panel = .Preview
+}
+
+start_merge :: proc(app: ^App) {
+	if !still_current(app) {return}
+	context.allocator = virtual.arena_allocator(&app.review_mem)
+	buffer := app.buffer
+	parts, failure := merge_text(buffer.disk.text, buffer.snapshot.text, app.review.incoming.text)
+	if failure != "" {
+		say(app, failure)
+		return
+	}
+	app.review.parts = parts
+	app.review.index = 0
+	next_conflict(app)
+}
+
+resolve :: proc(app: ^App, key: string) {
+	context.allocator = virtual.arena_allocator(&app.review_mem)
+	part := &app.review.parts[app.review.index]
+	switch key {
+	case "m":
+	case "d":
+		part.mine = part.disk
+	case "b":
+		separator :=
+			strings.has_suffix(part.mine, "\n") || part.mine == "" || part.disk == "" ? "" : newline(app.buffer.snapshot.text)
+		part.mine = cat(part.mine, separator, part.disk)
+	case "e":
+		init_buf(&app.scratch, part.mine)
+		app.panel = .Manual
+		return
+	case "ctrl-s":
+		part.mine = strings.clone(app.scratch.snapshot.text)
+	case:
+		return
+	}
+	app.review.index += 1
+	next_conflict(app)
+}
+
+manual_key :: proc(app: ^App, key: string, paste: bool) {
+	if paste || (key != "ctrl-s" && key != "ctrl-c") {
+		edit_key(app, key, paste)
+		return
+	}
+	finish_insert(app)
+	if key == "ctrl-s" {resolve(app, key)} else {app.panel = .Resolve}
+	free_snap(app.scratch.snapshot)
+	clear_stack(&app.scratch.past)
+	clear_stack(&app.scratch.future)
+	delete(app.scratch.past)
+	delete(app.scratch.future)
+	app.scratch = {}
+}
+
+review_key :: proc(app: ^App, key: string) {
+	review := &app.review
+	switch key {
+	case "esc":
+		app.panel = .Edit
+		say(app, "Deferred — autosave paused, :review to resume")
+		return
+	case "up", "down", "pageup", "pagedown":
+		distance := strings.has_prefix(key, "page") ? max(1, app.height / 2) : 1
+		if key == "up" || key == "pageup" {distance = -distance}
+		review.top = clamp(review.top + distance, 0, max(0, len(review.lines) - 1))
+		return
+	case "left":
+		review.offset = max(0, review.offset - 8)
+	case "right":
+		review.offset += 8
+	}
+	if app.panel == .Resolve {resolve(app, key)} else if app.panel == .Preview {
+		if key == "enter" {accept_review(app, "merge")}
+	} else if review.incoming.path != app.buffer.disk.path {
+		if key == "o" {accept_review(app, "original")}
+		if key == "n" {accept_review(app, "open")}
+	} else if !review.incoming.exists {
+		if key == "r" {accept_review(app, "recreate")}
+	} else {
+		switch key {
+		case "d":
+			accept_review(app, "disk")
+		case "k":
+			accept_review(app, "keep")
+		case "m":
+			start_merge(app)
+		}
+	}
+}
