@@ -1,6 +1,9 @@
 package main
 
+import "core:math/rand"
 import "core:mem/virtual"
+import "core:slice"
+import "core:strings"
 import "core:testing"
 
 keys :: proc(app: ^App, inputs: ..string) {
@@ -150,9 +153,7 @@ editable_boundaries :: proc(t: ^testing.T) {
 				keys(&app, "界", "esc")
 			}
 			testing.expect(t, valid_snapshot(buffer.snapshot))
-			if len(buffer.past) > 0 {
-				undo(&buffer, false)
-			}
+			undo(&buffer, false)
 			testing.expect_value(t, buffer.snapshot.text, source)
 			testing.expect(t, valid_snapshot(buffer.snapshot))
 		}
@@ -211,4 +212,209 @@ repeated_line_selection :: proc(t: ^testing.T) {
 		keys(&app, "g", "g", "v", "x", "x", "d")
 		testing.expect_value(t, buffer.snapshot.text, source[second:])
 	}
+}
+
+same_state :: proc(left, right: Snap) -> bool {
+	return left.text == right.text && slice.equal(left.sels, right.sels)
+}
+
+same_states :: proc(left, right: []Snap) -> bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for state, index in left {
+		if !same_state(state, right[index]) {
+			return false
+		}
+	}
+	return true
+}
+
+// Undo stores differences. Random editing must behave as if it kept whole
+// copies, and the journal must contain the same copies.
+@(test)
+undo_matches_whole_copies :: proc(t: ^testing.T) {
+	arena: virtual.Arena
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	fragments := []string {
+		"a",
+		"aa",
+		"\n",
+		"\r\n",
+		"界",
+		"e\u0301",
+		"👩🏽‍💻",
+		"",
+		"aaa\naaa",
+	}
+	copy_state :: proc(state: Snap) -> Snap {
+		return {strings.clone(state.text), slice.clone(state.sels)}
+	}
+	for _ in 0 ..< 40 {
+		app: App
+		init_app(&app, "/notes")
+		defer destroy_app(&app)
+		buffer := new(Buffer, heap())
+		append(&app.buffers, buffer)
+		app.buffer = buffer
+		init_buf(buffer, "aaaa\naaaa\r\n界界")
+		buffer.disk.exists = true
+		buffer.disk.text = keep(buffer.snapshot.text)
+		past, future: [dynamic]Snap
+		// What the editor did before it stored differences.
+		edit :: proc(app: ^App, past, future: ^[dynamic]Snap, value: string) -> bool {
+			previous := copy_state(app.buffer.snapshot)
+			modify(app, rand.choice([]string{"insert", "back", "del", "replace"}), value)
+			if app.buffer.snapshot.text == previous.text {
+				return false
+			}
+			append(past, previous)
+			if len(past) > HISTORY_STEPS {
+				ordered_remove(past, 0)
+			}
+			clear(future)
+			return true
+		}
+		// Phases of editing or undoing, so both stacks fill up.
+		undoing := false
+		for step in 0 ..< 400 {
+			if rand.int_max(40) == 0 {
+				undoing = !undoing
+			}
+			length := len(buffer.snapshot.text)
+			action := undoing ? 4 + rand.int_max(3) : rand.int_max(6)
+			switch action {
+			case 0, 1:
+				first := boundary(buffer.snapshot.text, rand.int_max(length + 1))
+				second := boundary(buffer.snapshot.text, rand.int_max(length + 1))
+				select_all(buffer, []Sel{{first, first}, {second, second}})
+				edit(&app, &past, &future, rand.choice(fragments))
+			case 2:
+				// A group of edits is one step.
+				start_insert(&app, rand.choice([]string{"i", "a"}))
+				before := slice.clone(app.before_insert)
+				grouped := false
+				for _ in 0 ..< rand.int_max(5) {
+					steps := len(past)
+					full := steps == HISTORY_STEPS
+					oldest := full ? past[0] : Snap{}
+					if !edit(&app, &past, &future, rand.choice(fragments)) {
+						continue
+					}
+					if grouped {
+						pop(&past)
+						if full {
+							inject_at(&past, 0, oldest)
+						}
+					} else {
+						past[len(past) - 1].sels = before
+					}
+					grouped = true
+					if !same_history(buffer, past[:], future[:]) {
+						testing.expect(t, false, "journal differs inside a group")
+						return
+					}
+				}
+				finish_insert(&app)
+			case 3:
+				if rand.int_max(8) == 0 {
+					put(&buffer.disk.text, buffer.snapshot.text)
+				}
+			case:
+				redo := action == 6 && rand.int_max(2) == 0
+				from, to := &past, &future
+				if redo {
+					from, to = to, from
+				}
+				if len(from) > 0 {
+					append(to, copy_state(buffer.snapshot))
+					expected := pop(from)
+					undo(buffer, redo)
+					if !same_state(buffer.snapshot, expected) {
+						testing.expectf(t, false, "step %d restored another state", step)
+						return
+					}
+				} else {
+					undo(buffer, redo)
+				}
+			}
+			if !same_history(buffer, past[:], future[:]) {
+				testing.expectf(t, false, "journal differs at step %d", step)
+				return
+			}
+		}
+	}
+}
+
+// Also turn the journal back into steps, as opening after a crash does.
+same_history :: proc(buffer: ^Buffer, past, future: []Snap) -> bool {
+	expected := since_save(
+		{base = buffer.disk.text, current = buffer.snapshot, past = past, future = future},
+	)
+	copied := copy_for_journal(buffer)
+	history := buffer_history(&copied)
+	if !same_states(history.past, expected.past) || !same_states(history.future, expected.future) {
+		return false
+	}
+	restored: Buffer
+	init_buf(&restored, "")
+	defer free_buffer(&restored)
+	free_snap(restored.snapshot)
+	restored.snapshot = clone_snap(history.current)
+	append_steps(&restored.past, history.past, history.current)
+	append_steps(&restored.future, history.future, history.current)
+	return(
+		same_states(whole_states(restored.snapshot, restored.past[:]), expected.past) &&
+		same_states(whole_states(restored.snapshot, restored.future[:]), expected.future) \
+	)
+}
+
+@(test)
+undo_while_inserting :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	buffer: Buffer
+	init_buf(&buffer, "end")
+	app := App {
+		buffer = &buffer,
+		watch  = -1,
+	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
+	keys(&app, "i")
+	modify(&app, "insert", "one ")
+	undo(&buffer, false)
+	testing.expect_value(t, buffer.snapshot.text, "end")
+	modify(&app, "insert", "two ")
+	modify(&app, "insert", "three ")
+	keys(&app, "esc", "U")
+	testing.expect_value(t, buffer.snapshot.text, "two three end")
+	keys(&app, "u")
+	testing.expect_value(t, buffer.snapshot.text, "end")
+	keys(&app, "U")
+	testing.expect_value(t, buffer.snapshot.text, "two three end")
+}
+
+@(test)
+undo_stores_differences :: proc(t: ^testing.T) {
+	context.allocator = context.temp_allocator
+	buffer: Buffer
+	init_buf(&buffer, strings.repeat("line\n", 20000))
+	app := App {
+		buffer = &buffer,
+		watch  = -1,
+	}
+	defer free_buffer(&buffer)
+	defer destroy_app(&app)
+	for step in 0 ..< 150 {
+		point(&buffer, step * 600)
+		modify(&app, "insert", "x")
+	}
+	undo(&buffer, false)
+	stored := 0
+	for step in buffer.past {
+		stored += len(step.text) + step.end_exclusive - step.start
+	}
+	testing.expect_value(t, len(buffer.past), HISTORY_STEPS - 1)
+	testing.expect_value(t, stored, HISTORY_STEPS - 1)
 }

@@ -2,6 +2,7 @@ package main
 
 import "core:mem/virtual"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import "core:thread"
 import "core:time"
@@ -9,15 +10,59 @@ import "core:time"
 RECOVERY_ERROR :: "Recovery error: "
 
 buffer_history :: proc(buffer: ^Buffer) -> History {
+	saved := buffer.disk.text
 	history := History {
-		base        = buffer.disk.text,
+		base        = saved,
 		base_exists = buffer.disk.exists,
 		paused      = buffer.paused,
-		past        = buffer.past[:],
 		current     = buffer.snapshot,
-		future      = buffer.future[:],
 	}
+	if history.current.text == saved {
+		return history
+	}
+	// A group of edits may still be growing, so leave it open.
+	if len(buffer.before.sels) == 0 {
+		history.past = whole_states(buffer.snapshot, buffer.past[:], saved)
+	} else {
+		older := whole_states(buffer.before, buffer.past[:], saved)
+		history.past = slice.concatenate([][]Snap{older, {buffer.before}})
+	}
+	history.future = whole_states(buffer.snapshot, buffer.future[:])
 	return since_save(history)
+}
+
+// Copy what buffer_history reads, so another thread can rebuild the undo steps
+// while editing goes on. A whole state is at least as long as its step's text,
+// so steps beyond the journal's limit could not be stored anyway.
+copy_for_journal :: proc(buffer: ^Buffer) -> Buffer {
+	copy_snap :: proc(snapshot: Snap) -> Snap {
+		return {strings.clone(snapshot.text), slice.clone(snapshot.sels)}
+	}
+	copy_steps :: proc(steps: []Step) -> [dynamic]Step {
+		first, size := len(steps), 0
+		for first > 0 && size <= HISTORY_LIMIT {
+			first -= 1
+			size += len(steps[first].text)
+		}
+		copied := slice.clone_to_dynamic(steps[first:])
+		for &step in copied {
+			step.text = strings.clone(step.text)
+			step.sels = slice.clone(step.sels)
+		}
+		return copied
+	}
+	return {
+		disk = {
+			path = strings.clone(buffer.disk.path),
+			text = strings.clone(buffer.disk.text),
+			exists = buffer.disk.exists,
+		},
+		paused = buffer.paused,
+		snapshot = copy_snap(buffer.snapshot),
+		before = copy_snap(buffer.before),
+		past = copy_steps(buffer.past[:]),
+		future = copy_steps(buffer.future[:]),
+	}
 }
 
 // Write the journal now and wait for it.
@@ -37,16 +82,16 @@ persist :: proc(app: ^App, buffer: ^Buffer) {
 	journal_result(app, buffer, failure)
 }
 
-// One journal being hashed and synced to disk while editing continues. The
+// One journal being built and synced to disk while editing continues. The
 // thread owns the arena and everything in it until it is done.
 Journal_Job :: struct {
-	thread:            ^thread.Thread, // Nil when idle.
-	arena:             virtual.Arena,
-	buffer:            ^Buffer,
-	path, destination: string,
-	data:              []byte,
-	checksum:          [CHECKSUM_BYTES]byte,
-	failure:           string,
+	thread:      ^thread.Thread, // Nil when idle.
+	arena:       virtual.Arena,
+	buffer:      ^Buffer,
+	copied:      Buffer,
+	destination: string,
+	checksum:    [CHECKSUM_BYTES]byte,
+	failure:     string,
 }
 
 // Without a running event loop nobody would collect the result, so wait.
@@ -60,27 +105,23 @@ persist_in_background :: proc(app: ^App, buffer: ^Buffer) {
 		return // Still pending, so idle tries again.
 	}
 	context.allocator = virtual.arena_allocator(&job.arena)
-	path := buffer.disk.path
-	destination := history_path(path, app.state_home, true, app.root)
-	failure := destination == "" ? "cannot use private state directory" : ""
-	data: []byte
-	if failure == "" {
-		data, failure = encode_history(path, buffer_history(buffer))
-	}
 	buffer.journal = false
-	if failure == "" {
-		job.buffer = buffer
-		job.path = strings.clone(path)
-		job.destination = destination
-		job.data = data
-		job.checksum = buffer.recovery_checksum
+	job.buffer = buffer
+	job.failure = ""
+	job.checksum = buffer.recovery_checksum
+	job.destination = history_path(buffer.disk.path, app.state_home, true, app.root)
+	if job.destination == "" {
+		job.failure = "cannot use private state directory"
+	} else {
+		job.copied = copy_for_journal(buffer)
 		job.thread = thread.create_and_start_with_data(job, run_journal_job)
 		if job.thread != nil {
 			return
 		}
-		failure = write_history(path, destination, data, &buffer.recovery_checksum)
+		run_journal_job(job)
 	}
-	journal_result(app, buffer, failure)
+	buffer.recovery_checksum = job.checksum
+	journal_result(app, buffer, job.failure)
 	virtual.arena_destroy(&job.arena)
 }
 
@@ -88,7 +129,12 @@ run_journal_job :: proc(data: rawptr) {
 	job := (^Journal_Job)(data)
 	context.allocator = virtual.arena_allocator(&job.arena)
 	context.temp_allocator = context.allocator
-	job.failure = write_history(job.path, job.destination, job.data, &job.checksum)
+	path := job.copied.disk.path
+	encoded, failure := encode_history(path, buffer_history(&job.copied))
+	if failure == "" {
+		failure = write_history(path, job.destination, encoded, &job.checksum)
+	}
+	job.failure = failure
 }
 
 collect_journal :: proc(app: ^App, wait := false) -> (finished: bool) {
@@ -149,12 +195,8 @@ restore_history :: proc(app: ^App, buffer: ^Buffer) {
 	}
 	free_snap(buffer.snapshot)
 	buffer.snapshot = clone_snap(history.current)
-	for snapshot in history.past {
-		append(&buffer.past, clone_snap(snapshot))
-	}
-	for snapshot in history.future {
-		append(&buffer.future, clone_snap(snapshot))
-	}
+	append_steps(&buffer.past, history.past, history.current)
+	append_steps(&buffer.future, history.future, history.current)
 	buffer.paused = history.paused
 	if unsaved {
 		buffer.disk.exists = history.base_exists

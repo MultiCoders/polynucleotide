@@ -8,33 +8,6 @@ import "core:sys/linux"
 import "core:time"
 import "core:unicode"
 
-// Move to the nearest saved snapshot, retaining the undo steps before it.
-// It sits on the redo stack if the user undid past the last save. If it aged
-// out, no remaining step leads to the saved text, so start from that alone.
-restore_saved_snapshot :: proc(buffer: ^Buffer) {
-	saved := buffer.disk.text
-	found := buffer.snapshot.text == saved
-	for steps := 1; !found && steps <= max(len(buffer.past), len(buffer.future)); steps += 1 {
-		for redo in ([]bool{false, true}) {
-			stack := redo ? buffer.future[:] : buffer.past[:]
-			if steps > len(stack) || stack[len(stack) - steps].text != saved {
-				continue
-			}
-			for _ in 0 ..< steps {
-				undo(buffer, redo)
-			}
-			found = true
-			break
-		}
-	}
-	if !found {
-		clear_stack(&buffer.past)
-		put(&buffer.snapshot.text, saved)
-		point(buffer, 0)
-	}
-	clear_stack(&buffer.future)
-}
-
 quit_editor :: proc(app: ^App, discard: bool) {
 	// A journal still being written could otherwise bring back edits that are
 	// about to be discarded.
@@ -56,7 +29,8 @@ quit_editor :: proc(app: ^App, discard: bool) {
 		}
 		// An intentional discard must not reappear as a crash on next launch.
 		if buffer.recovery_checksum != {} {
-			restore_saved_snapshot(buffer)
+			put(&buffer.snapshot.text, buffer.disk.text)
+			point(buffer, 0)
 			buffer.paused = false
 			buffer.journal = true
 			persist(app, buffer)

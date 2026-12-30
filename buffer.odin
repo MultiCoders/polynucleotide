@@ -19,6 +19,14 @@ Snap :: struct {
 	sels: []Sel,
 }
 
+// One undo or redo step. Replacing a single range of the text it was taken
+// from, and restoring the selections, gives the state it leads to.
+Step :: struct {
+	start, end_exclusive: int,
+	text:                 string,
+	sels:                 []Sel,
+}
+
 Mode :: enum {
 	Normal,
 	Select,
@@ -41,7 +49,10 @@ Buffer :: struct {
 	alias:                        string,
 	disk:                         Disk,
 	snapshot:                     Snap,
-	past, future:                 [dynamic]Snap,
+	// The state before the latest group of edits, or empty. It stays whole while
+	// the group can still grow and then becomes the last step in past.
+	before:                       Snap,
+	past, future:                 [dynamic]Step,
 	top:                          int,
 	conflict, paused, recovering: bool,
 	journal, failed:              bool,
@@ -138,17 +149,89 @@ free_snap :: proc(snapshot: Snap) {
 	delete(snapshot.sels, heap())
 }
 
-clear_stack :: proc(stack: ^[dynamic]Snap) {
-	for snapshot in stack^ {
-		free_snap(snapshot)
+free_step :: proc(step: Step) {
+	delete(step.text, heap())
+	delete(step.sels, heap())
+}
+
+clear_stack :: proc(stack: ^[dynamic]Step) {
+	for step in stack^ {
+		free_step(step)
 	}
 	clear(stack)
 }
 
+// The step that leads from one state to another.
+step_between :: proc(from, to: Snap) -> Step {
+	prefix := common_prefix(from.text, to.text)
+	suffix := common_suffix(from.text[prefix:], to.text[prefix:])
+	return {
+		start = prefix,
+		end_exclusive = len(from.text) - suffix,
+		text = keep(to.text[prefix:len(to.text) - suffix]),
+		sels = slice.clone(to.sels, heap()),
+	}
+}
+
+step_text :: proc(
+	source: string,
+	step: Step,
+	allocator := context.allocator,
+) -> (
+	string,
+	runtime.Allocator_Error,
+) {
+	return strings.concatenate(
+		{source[:step.start], step.text, source[step.end_exclusive:]},
+		allocator,
+	)
+}
+
+// End the latest group of edits. Its text must not change afterwards without
+// a new checkpoint, because the step only fits the text it was taken from.
+finish_step :: proc(buffer: ^Buffer) {
+	if len(buffer.before.sels) == 0 {
+		return
+	}
+	append(&buffer.past, step_between(buffer.snapshot, buffer.before))
+	free_snap(buffer.before)
+	buffer.before = {}
+}
+
+// Store whole states, oldest first, as steps back from the current one.
+append_steps :: proc(stack: ^[dynamic]Step, states: []Snap, current: Snap) {
+	for state, index in states {
+		newer := index + 1 < len(states) ? states[index + 1] : current
+		append(stack, step_between(newer, state))
+	}
+}
+
+// Rebuild whole states, oldest first. Stops once they exceed what a journal
+// can hold, or at the saved text if given.
+whole_states :: proc(newest: Snap, steps: []Step, saved: Maybe(string) = nil) -> []Snap {
+	states := [dynamic]Snap{}
+	state := newest
+	size := 0
+	#reverse for step in steps {
+		if size > HISTORY_LIMIT || state.text == saved {
+			break
+		}
+		text, err := step_text(state.text, step)
+		if err != nil {
+			break
+		}
+		state = {text, step.sels}
+		size += len(text)
+		append(&states, state)
+	}
+	slice.reverse(states[:])
+	return states[:]
+}
+
 init_buf :: proc(buffer: ^Buffer, text: string) {
 	buffer.snapshot = clone_snap(Snap{text, []Sel{{0, 0}}})
-	buffer.past = make([dynamic]Snap, heap())
-	buffer.future = make([dynamic]Snap, heap())
+	buffer.past = make([dynamic]Step, heap())
+	buffer.future = make([dynamic]Step, heap())
 }
 
 set_disk :: proc(buffer: ^Buffer, disk: Disk) {
@@ -170,16 +253,19 @@ touch :: proc(buffer: ^Buffer) {
 
 checkpoint :: proc(app: ^App) {
 	buffer := current(app)
-	if app.mode != .Insert || !app.grouped {
-		previous := buffer.snapshot
-		if app.mode == .Insert && len(app.before_insert) > 0 {
-			previous.sels = app.before_insert
-		}
-		append(&buffer.past, clone_snap(previous))
-		if len(buffer.past) > HISTORY_STEPS {
-			free_snap(buffer.past[0])
+	grouped := app.mode == .Insert && app.grouped
+	// Undoing while inserting ends the group, so typing again starts another.
+	if !grouped || len(buffer.before.sels) == 0 {
+		finish_step(buffer)
+		if len(buffer.past) == HISTORY_STEPS {
+			free_step(buffer.past[0])
 			ordered_remove(&buffer.past, 0)
 		}
+		previous := buffer.snapshot
+		if app.mode == .Insert && !grouped && len(app.before_insert) > 0 {
+			previous.sels = app.before_insert
+		}
+		buffer.before = clone_snap(previous)
 		clear_stack(&buffer.future)
 		app.grouped = app.mode == .Insert
 	}
@@ -187,6 +273,7 @@ checkpoint :: proc(app: ^App) {
 }
 
 undo :: proc(buffer: ^Buffer, redo: bool) {
+	finish_step(buffer)
 	from, to := &buffer.past, &buffer.future
 	if redo {
 		from, to = to, from
@@ -194,8 +281,25 @@ undo :: proc(buffer: ^Buffer, redo: bool) {
 	if len(from^) == 0 {
 		return
 	}
-	append(to, buffer.snapshot)
-	buffer.snapshot = pop(from)
+	step := from[len(from^) - 1]
+	source := buffer.snapshot
+	text, err := step_text(source.text, step, heap())
+	if err != nil {
+		return
+	}
+	pop(from)
+	append(
+		to,
+		Step {
+			start = step.start,
+			end_exclusive = step.start + len(step.text),
+			text = keep(source.text[step.start:step.end_exclusive]),
+			sels = source.sels,
+		},
+	)
+	buffer.snapshot = {text, step.sels}
+	delete(source.text, heap())
+	delete(step.text, heap())
 	touch(buffer)
 }
 

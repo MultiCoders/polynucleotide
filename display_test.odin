@@ -45,7 +45,7 @@ centered_motions :: proc(t: ^testing.T) {
 	keys(&app, "esc")
 	testing.expect_value(t, document_width(&app), 100)
 	testing.expect_value(t, buffer.snapshot.text, source)
-	testing.expect(t, len(buffer.past) == 0 && !buffer.journal)
+	testing.expect(t, len(buffer.before.sels) == 0 && !buffer.journal)
 }
 
 @(test)

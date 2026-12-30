@@ -21,6 +21,7 @@ init_app :: proc(app: ^App, root: string, settings := DEFAULT_SETTINGS) {
 
 free_buffer :: proc(buffer: ^Buffer) {
 	free_snap(buffer.snapshot)
+	free_snap(buffer.before)
 	free_layout(&buffer.layout)
 	clear_stack(&buffer.past)
 	clear_stack(&buffer.future)
