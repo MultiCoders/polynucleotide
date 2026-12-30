@@ -7,6 +7,22 @@ odin build . -o:speed
 ./polynucleotide --root ~/notes ~/notes/Journal/Today.md
 ```
 
+On NixOS (x86_64), add the repository to your flake inputs:
+
+```nix
+inputs.polynucleotide.url = "github:MultiCoders/polynucleotide";
+```
+
+Pass `inputs` to your modules through `specialArgs` and add the package. It installs `polynucleotide` and the short name `pncl`:
+
+```nix
+environment.systemPackages = [
+  inputs.polynucleotide.packages.x86_64-linux.default
+];
+```
+
+To try it without installing, run `nix run github:MultiCoders/polynucleotide`. Update with `nix flake update polynucleotide`. Opening links needs `xdg-open` from `xdg-utils`.
+
 The optimized build takes most of a minute to compile and redraws about three times faster than plain `odin build .`.
 
 With a file alone, its containing directory becomes the root. With a directory alone, the editor opens its `index.md`. With no arguments it uses the working directory. A missing note stays in memory until you explicitly save it. A command-line file path is relative to the shell's working directory. Paths in `:e` are relative to the notes root.
